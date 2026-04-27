@@ -90,15 +90,25 @@ class MonitorService:
         self._thread: threading.Thread | None = None
         self._window_info: WindowInfo | None = None
         self._auto_exit_enabled = False
+        self._charge_enabled = False
+        self._handhold_detection_enabled = False
 
     def is_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def start(self, window_info: WindowInfo, auto_exit_enabled: bool = False) -> None:
+    def start(
+        self,
+        window_info: WindowInfo,
+        auto_exit_enabled: bool = False,
+        charge_enabled: bool = False,
+        handhold_detection_enabled: bool = False,
+    ) -> None:
         if self.is_running():
             raise RuntimeError("监控已在运行中。")
         self._window_info = window_info
-        self._auto_exit_enabled = auto_exit_enabled
+        self._charge_enabled = charge_enabled
+        self._auto_exit_enabled = auto_exit_enabled and not charge_enabled
+        self._handhold_detection_enabled = handhold_detection_enabled
         self._stop_event.clear()
         self._thread = threading.Thread(target=self._run, name="battle-monitor", daemon=True)
         self._thread.start()
@@ -119,11 +129,15 @@ class MonitorService:
                 state=self.snapshot.state,
                 suggested_state=self.snapshot.suggested_state,
                 auto_exit_enabled=self.snapshot.auto_exit_enabled,
+                handhold_detection_enabled=self.snapshot.handhold_detection_enabled,
+                handhold_active=self.snapshot.handhold_active,
                 scan_count=self.snapshot.scan_count,
                 last_scan_at=self.snapshot.last_scan_at,
                 last_notification_at=self.snapshot.last_notification_at,
                 last_action_at=self.snapshot.last_action_at,
                 scores=dict(self.snapshot.scores),
+                charge_enabled=self.snapshot.charge_enabled,
+                charge_selected=self.snapshot.charge_selected,
                 last_error=self.snapshot.last_error,
             )
 
@@ -164,6 +178,32 @@ class MonitorService:
             )
         )
 
+    def _attempt_charge(
+        self,
+        detector: TemplateDetector,
+        frame,
+        action_executor: WindowActionExecutor,
+        hwnd: int,
+    ) -> None:
+        frame_height, frame_width = frame.shape[:2]
+        located_center, score = detector.locate_template_center(frame, "charge_button", search_padding=0.7)
+        if located_center is not None:
+            point = (located_center[0] / frame_width, located_center[1] / frame_height)
+            self._push_event(AppEvent(kind=EventKind.LOG, message=f"已定位聚能按钮。score={score:.3f}"))
+        else:
+            point = self.config.actions.charge_button_point
+            self._push_event(AppEvent(kind=EventKind.LOG, message=f"聚能按钮定位失败，回退到默认点击点。score={score:.3f}"))
+
+        screen_x, screen_y = action_executor.click_client_point(hwnd, point)
+        now_text = _timestamp()
+        self._set_snapshot(last_action_at=now_text, charge_selected=True)
+        self._push_event(
+            AppEvent(
+                kind=EventKind.LOG,
+                message=f"已点击聚能按钮，屏幕坐标=({screen_x}, {screen_y})。",
+            )
+        )
+
     def _run(self) -> None:
         assert self._window_info is not None
         detector = TemplateDetector(self.config)
@@ -181,6 +221,8 @@ class MonitorService:
         pending_confirm_until = 0.0
         pending_confirm_click_at = 0.0
         pending_confirm_clicked = False
+        charge_selected = False
+        last_charge_at = 0.0
         scan_count = 0
         minimized_warned = False
 
@@ -190,6 +232,10 @@ class MonitorService:
             state=GameState.IDLE,
             suggested_state=GameState.UNKNOWN,
             auto_exit_enabled=self._auto_exit_enabled,
+            charge_enabled=self._charge_enabled,
+            charge_selected=None,
+            handhold_detection_enabled=self._handhold_detection_enabled,
+            handhold_active=None,
             scan_count=0,
             last_scan_at="-",
             last_notification_at="-",
@@ -200,6 +246,10 @@ class MonitorService:
         self._push_event(AppEvent(kind=EventKind.LOG, message=f"开始监控：{self._window_info.display_name}"))
         if self._auto_exit_enabled:
             self._push_event(AppEvent(kind=EventKind.LOG, message="自动退出已开启：检测到战斗后会尝试点击逃跑按钮。"))
+        if self._charge_enabled:
+            self._push_event(AppEvent(kind=EventKind.LOG, message="聚能功能已开启：战斗中会持续尝试点击左下角聚能，直到战斗结束。"))
+        if self._handhold_detection_enabled:
+            self._push_event(AppEvent(kind=EventKind.LOG, message="牵手状态检测已开启：仅在大世界状态下判断。"))
 
         if not is_supported_16_9(self._window_info.width, self._window_info.height):
             self._push_event(
@@ -212,6 +262,7 @@ class MonitorService:
             )
 
         try:
+            last_handhold_active: bool | None = None
             while not self._stop_event.is_set():
                 started_at = time.monotonic()
                 try:
@@ -306,10 +357,37 @@ class MonitorService:
                         post_exit_recovery_until = 0.0
                         pending_confirm_until = 0.0
                         pending_confirm_clicked = False
+                        charge_selected = False
+                        self._set_snapshot(charge_selected=None)
+
+                    handhold_active: bool | None = None
+                    if self._handhold_detection_enabled:
+                        if stable_state == GameState.WORLD:
+                            handhold_active = detector.template_matches("handhold_icon", assessment.scores)
+                        else:
+                            handhold_active = None
+                        self._set_snapshot(handhold_active=handhold_active)
+                        if handhold_active != last_handhold_active:
+                            if handhold_active is True:
+                                self._push_event(AppEvent(kind=EventKind.LOG, message="当前检测到牵手状态。"))
+                            elif handhold_active is False:
+                                self._push_event(AppEvent(kind=EventKind.LOG, message="当前未处于牵手状态。"))
+                            last_handhold_active = handhold_active
 
                     if tracker_event == "battle_started":
                         self._push_event(AppEvent(kind=EventKind.LOG, message="检测到进入战斗。"))
-                        if self._auto_exit_enabled:
+                        if self._charge_enabled:
+                            last_charge_at = started_at
+                            try:
+                                self._attempt_charge(detector, frame, action_executor, self._window_info.hwnd)
+                                charge_selected = True
+                                self._notify("进入战斗", "检测到进入战斗，已开始持续点击聚能，等待战斗结束。")
+                            except Exception as exc:
+                                charge_selected = False
+                                self._set_snapshot(charge_selected=False)
+                                self._push_event(AppEvent(kind=EventKind.ERROR, message=f"聚能点击失败：{exc}"))
+                                self._notify("进入战斗", "检测到进入战斗，聚能点击失败，请及时处理。")
+                        elif self._auto_exit_enabled:
                             last_auto_exit_at = started_at
                             try:
                                 self._attempt_auto_exit(
@@ -338,6 +416,8 @@ class MonitorService:
                         post_exit_recovery_until = 0.0
                         pending_confirm_until = 0.0
                         pending_confirm_clicked = False
+                        charge_selected = False
+                        self._set_snapshot(charge_selected=None)
                         last_auto_exit_at = started_at
                         self._push_event(AppEvent(kind=EventKind.LOG, message="检测到战斗结束，已回到大世界。"))
                         self._notify("战斗结束", "战斗已结束，已回到挂机界面。")
@@ -347,6 +427,19 @@ class MonitorService:
                         self._push_event(AppEvent(kind=EventKind.LOG, message="当前处于挂机/大世界状态。"))
 
                     if stable_state == GameState.BATTLE:
+                        if (
+                            self._charge_enabled
+                            and started_at - last_charge_at >= self.config.actions.charge_retry_sec
+                        ):
+                            last_charge_at = started_at
+                            try:
+                                self._attempt_charge(detector, frame, action_executor, self._window_info.hwnd)
+                                charge_selected = True
+                            except Exception as exc:
+                                if not charge_selected:
+                                    self._set_snapshot(charge_selected=False)
+                                self._push_event(AppEvent(kind=EventKind.ERROR, message=f"聚能点击失败：{exc}"))
+
                         if (
                             self._auto_exit_enabled
                             and not confirm_visible
@@ -402,7 +495,12 @@ class MonitorService:
                             except Exception as exc:
                                 self._push_event(AppEvent(kind=EventKind.ERROR, message=f"自动退出失败：{exc}"))
                         if started_at - last_repeat_at >= self.config.monitor.repeat_notify_sec:
-                            if self._auto_exit_enabled:
+                            if self._charge_enabled:
+                                if charge_selected:
+                                    self._notify("仍在战斗中", "当前仍在战斗中，程序会继续点击聚能。")
+                                else:
+                                    self._notify("仍在战斗中", "当前仍在战斗中，正在等待聚能按钮可用。")
+                            elif self._auto_exit_enabled:
                                 self._notify("仍在战斗中", "当前仍在战斗中，程序会继续尝试自动退出。")
                             else:
                                 self._notify("仍在战斗中", "当前仍在战斗中，请及时处理。")

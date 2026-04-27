@@ -90,3 +90,45 @@ def test_exit_button_can_be_located_on_1080p_battle_sample() -> None:
     frame = cv2.imread(str(SAMPLES / "confirm_exit_1080p.png"))
     center, score = detector.locate_template_center(frame, "battle_exit_button", search_padding=0.5)
     assert center is not None, score
+
+
+def test_handhold_icon_detects_on_1600_sample() -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "handhold_1600.png"))
+    scores = detector.score_frame(frame)
+    assert detector.template_matches("handhold_icon", scores)
+
+
+def test_handhold_icon_detects_on_1080_sample() -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "handhold_1080.png"))
+    scores = detector.score_frame(frame)
+    assert detector.template_matches("handhold_icon", scores)
+
+
+def test_handhold_icon_not_detected_on_normal_1600_sample() -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "world_1.png"))
+    scores = detector.score_frame(frame)
+    assert not detector.template_matches("handhold_icon", scores)
+
+
+def test_charge_button_can_be_located_on_1600_sample() -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "charge_1600.png"))
+    center, score = detector.locate_template_center(frame, "charge_button", search_padding=0.7)
+    assert center is not None, score
+
+
+def test_charge_button_can_be_located_on_1080_sample() -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "charge_1080.png"))
+    center, score = detector.locate_template_center(frame, "charge_button", search_padding=0.7)
+    assert center is not None, score
+
+
+def test_charge_button_not_detected_on_world_sample() -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "world_1.png"))
+    scores = detector.score_frame(frame)
+    assert not detector.template_matches("charge_button", scores)

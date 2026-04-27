@@ -46,11 +46,13 @@ def load_config(config_path: Path | None = None) -> AppConfig:
         actions=ActionSettings(
             auto_exit_retry_sec=float(data["actions"]["auto_exit_retry_sec"]),
             post_confirm_grace_sec=float(data["actions"]["post_confirm_grace_sec"]),
+            charge_retry_sec=float(data["actions"].get("charge_retry_sec", 1.0)),
             focus_delay_ms=int(data["actions"]["focus_delay_ms"]),
             post_click_delay_ms=int(data["actions"]["post_click_delay_ms"]),
             restore_cursor=bool(data["actions"]["restore_cursor"]),
             exit_button_point=tuple(float(value) for value in data["actions"]["exit_button_point"]),
             confirm_button_point=tuple(float(value) for value in data["actions"]["confirm_button_point"]),
+            charge_button_point=tuple(float(value) for value in data["actions"].get("charge_button_point", (0.0525, 0.8877777778))),
         ),
         detector=DetectorSettings(
             min_world_hits=int(data["detector"]["min_world_hits"]),

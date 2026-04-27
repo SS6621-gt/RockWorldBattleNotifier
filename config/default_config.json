@@ -19,8 +19,10 @@
     "focus_delay_ms": 120,
     "post_click_delay_ms": 80,
     "restore_cursor": true,
+    "charge_retry_sec": 1.0,
     "exit_button_point": [0.75125, 0.9155555556],
-    "confirm_button_point": [0.58, 0.8244444444]
+    "confirm_button_point": [0.58, 0.8244444444],
+    "charge_button_point": [0.0525, 0.8877777778]
   },
   "detector": {
     "min_world_hits": 2,
@@ -86,6 +88,18 @@
       "source": "samples/confirm_exit_1.png",
       "region": [0.521875, 0.7944444444, 0.121875, 0.0777777778],
       "threshold": 0.55
+    },
+    "handhold_icon": {
+      "group": "handhold",
+      "source": "samples/handhold_1600.png",
+      "region": [0.81875, 0.8444444444, 0.078125, 0.1388888889],
+      "threshold": 0.62
+    },
+    "charge_button": {
+      "group": "action",
+      "source": "samples/charge_1600.png",
+      "region": [0.025, 0.83, 0.055, 0.115],
+      "threshold": 0.48
     }
   }
 }

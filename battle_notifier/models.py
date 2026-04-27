@@ -83,11 +83,13 @@ class DetectorSettings:
 class ActionSettings:
     auto_exit_retry_sec: float
     post_confirm_grace_sec: float
+    charge_retry_sec: float
     focus_delay_ms: int
     post_click_delay_ms: int
     restore_cursor: bool
     exit_button_point: tuple[float, float]
     confirm_button_point: tuple[float, float]
+    charge_button_point: tuple[float, float]
 
 
 @dataclass(frozen=True)
@@ -137,6 +139,10 @@ class MonitorSnapshot:
     state: GameState = GameState.IDLE
     suggested_state: GameState = GameState.UNKNOWN
     auto_exit_enabled: bool = False
+    charge_enabled: bool = False
+    charge_selected: bool | None = None
+    handhold_detection_enabled: bool = False
+    handhold_active: bool | None = None
     scan_count: int = 0
     last_scan_at: str = "-"
     last_notification_at: str = "-"

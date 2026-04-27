@@ -93,7 +93,7 @@ class WindowActionExecutor:
         self.post_click_delay_ms = post_click_delay_ms
         self.restore_cursor = restore_cursor
 
-    def click_client_point(self, hwnd: int, point: tuple[int, int]) -> tuple[int, int]:
+    def click_client_point(self, hwnd: int, point: tuple[float, float]) -> tuple[int, int]:
         if not win32gui.IsWindow(hwnd):
             raise RuntimeError("目标窗口不存在，无法执行自动点击。")
 

@@ -37,7 +37,12 @@ class BattleNotifierApp:
         self.root.minsize(860, 620)
         self.root.configure(bg="#0f172a")
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._syncing_action_options = False
         self.auto_exit_var = tk.BooleanVar(master=self.root, value=False)
+        self.charge_var = tk.BooleanVar(master=self.root, value=False)
+        self.handhold_detect_var = tk.BooleanVar(master=self.root, value=False)
+        self.auto_exit_var.trace_add("write", self._on_auto_exit_toggle)
+        self.charge_var.trace_add("write", self._on_charge_toggle)
 
         self.toast_manager = ToastManager(self.root)
         self._build_styles()
@@ -94,14 +99,42 @@ class BattleNotifierApp:
         )
         auto_exit_hint.grid(row=2, column=2, columnspan=2, sticky="w", padx=(10, 0), pady=(12, 0))
 
+        handhold_check = ttk.Checkbutton(
+            controls,
+            text="检测牵手状态",
+            variable=self.handhold_detect_var,
+        )
+        handhold_check.grid(row=3, column=0, columnspan=2, sticky="w", pady=(10, 0))
+
+        handhold_hint = ttk.Label(
+            controls,
+            text="仅在大世界挂机状态下判断右下角是否出现牵手图标。",
+            style="Subtle.TLabel",
+        )
+        handhold_hint.grid(row=3, column=2, columnspan=2, sticky="w", padx=(10, 0), pady=(10, 0))
+
+        charge_check = ttk.Checkbutton(
+            controls,
+            text="自动聚能",
+            variable=self.charge_var,
+        )
+        charge_check.grid(row=4, column=0, columnspan=2, sticky="w", pady=(10, 0))
+
+        charge_hint = ttk.Label(
+            controls,
+            text="与自动退出互斥；进入战斗后点击左下角聚能，然后等待战斗结束。",
+            style="Subtle.TLabel",
+        )
+        charge_hint.grid(row=4, column=2, columnspan=2, sticky="w", padx=(10, 0), pady=(10, 0))
+
         start_btn = ttk.Button(controls, text="开始监控", command=self.start_monitoring, style="Primary.TButton")
-        start_btn.grid(row=3, column=0, pady=(14, 0), sticky="ew")
+        start_btn.grid(row=5, column=0, pady=(14, 0), sticky="ew")
 
         stop_btn = ttk.Button(controls, text="停止监控", command=self.stop_monitoring)
-        stop_btn.grid(row=3, column=1, padx=(10, 0), pady=(14, 0), sticky="ew")
+        stop_btn.grid(row=5, column=1, padx=(10, 0), pady=(14, 0), sticky="ew")
 
         open_log_btn = ttk.Button(controls, text="打开日志目录", command=self._open_log_dir)
-        open_log_btn.grid(row=3, column=2, padx=(10, 0), pady=(14, 0), sticky="ew")
+        open_log_btn.grid(row=5, column=2, padx=(10, 0), pady=(14, 0), sticky="ew")
 
         controls.columnconfigure(0, weight=1)
         controls.columnconfigure(1, weight=1)
@@ -114,6 +147,8 @@ class BattleNotifierApp:
             "state": tk.StringVar(value="未监控"),
             "suggested": tk.StringVar(value="-"),
             "auto_exit": tk.StringVar(value="关闭"),
+            "charge": tk.StringVar(value="关闭"),
+            "handhold": tk.StringVar(value="关闭"),
             "window": tk.StringVar(value="-"),
             "scan": tk.StringVar(value="-"),
             "notify": tk.StringVar(value="-"),
@@ -126,6 +161,8 @@ class BattleNotifierApp:
             ("当前状态", "state"),
             ("本帧判断", "suggested"),
             ("自动退出", "auto_exit"),
+            ("自动聚能", "charge"),
+            ("牵手状态", "handhold"),
             ("绑定窗口", "window"),
             ("最近扫描", "scan"),
             ("最近提醒", "notify"),
@@ -158,6 +195,24 @@ class BattleNotifierApp:
         self.log_text.pack(fill="both", expand=True, pady=(10, 0))
         self.log_text.configure(state="disabled")
         self._append_log(f"日志文件：{self.log_path}")
+
+    def _on_auto_exit_toggle(self, *_: object) -> None:
+        if self._syncing_action_options or not self.auto_exit_var.get():
+            return
+        self._syncing_action_options = True
+        try:
+            self.charge_var.set(False)
+        finally:
+            self._syncing_action_options = False
+
+    def _on_charge_toggle(self, *_: object) -> None:
+        if self._syncing_action_options or not self.charge_var.get():
+            return
+        self._syncing_action_options = True
+        try:
+            self.auto_exit_var.set(False)
+        finally:
+            self._syncing_action_options = False
 
     def refresh_windows(self, initial: bool = False) -> None:
         previous_hwnd = self.selected_window.hwnd if self.selected_window else None
@@ -206,9 +261,22 @@ class BattleNotifierApp:
             )
 
         auto_exit_enabled = self.auto_exit_var.get()
-        self.monitor.start(self.selected_window, auto_exit_enabled=auto_exit_enabled)
+        charge_enabled = self.charge_var.get()
+        if auto_exit_enabled and charge_enabled:
+            auto_exit_enabled = False
+            self.auto_exit_var.set(False)
+            messagebox.showwarning("功能冲突", "自动聚能和自动退出不能同时开启，已保留自动聚能。")
+        handhold_detection_enabled = self.handhold_detect_var.get()
+        self.monitor.start(
+            self.selected_window,
+            auto_exit_enabled=auto_exit_enabled,
+            charge_enabled=charge_enabled,
+            handhold_detection_enabled=handhold_detection_enabled,
+        )
         mode_text = "自动退出：开" if auto_exit_enabled else "自动退出：关"
-        self._append_log(f"已启动监控：{self.selected_window.display_name}，{mode_text}")
+        charge_text = "自动聚能：开" if charge_enabled else "自动聚能：关"
+        handhold_text = "牵手检测：开" if handhold_detection_enabled else "牵手检测：关"
+        self._append_log(f"已启动监控：{self.selected_window.display_name}，{mode_text}，{charge_text}，{handhold_text}")
 
     def stop_monitoring(self) -> None:
         if not self.monitor.is_running():
@@ -229,6 +297,24 @@ class BattleNotifierApp:
         self.status_vars["state"].set(STATE_LABELS.get(snapshot.state, snapshot.state))
         self.status_vars["suggested"].set(STATE_LABELS.get(snapshot.suggested_state, snapshot.suggested_state))
         self.status_vars["auto_exit"].set("开启" if snapshot.auto_exit_enabled else "关闭")
+        if not snapshot.charge_enabled:
+            charge_text = "关闭"
+        elif snapshot.charge_selected is True:
+            charge_text = "持续点击中"
+        elif snapshot.charge_selected is False:
+            charge_text = "等待点击"
+        else:
+            charge_text = "等待战斗"
+        self.status_vars["charge"].set(charge_text)
+        if not snapshot.handhold_detection_enabled:
+            handhold_text = "关闭"
+        elif snapshot.handhold_active is True:
+            handhold_text = "牵手中"
+        elif snapshot.handhold_active is False:
+            handhold_text = "未牵手"
+        else:
+            handhold_text = "暂停检测"
+        self.status_vars["handhold"].set(handhold_text)
         self.status_vars["window"].set(snapshot.window_title or "-")
         self.status_vars["scan"].set(f"{snapshot.last_scan_at} / 第 {snapshot.scan_count} 次")
         self.status_vars["notify"].set(snapshot.last_notification_at)
