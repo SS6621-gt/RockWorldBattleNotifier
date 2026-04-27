@@ -5,6 +5,7 @@ __pycache__/
 build/
 dist/
 logs/
+probe_outputs/
 *.spec
 *.zip
 samples/*_crop.png

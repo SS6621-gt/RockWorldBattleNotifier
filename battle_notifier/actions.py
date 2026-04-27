@@ -8,6 +8,7 @@ import win32api
 import win32con
 import win32gui
 
+from .resolution import scale_relative_point
 from .window_capture import get_client_rect
 
 
@@ -97,8 +98,11 @@ class WindowActionExecutor:
             raise RuntimeError("目标窗口不存在，无法执行自动点击。")
 
         rect = get_client_rect(hwnd)
-        screen_x = rect[0] + int(point[0])
-        screen_y = rect[1] + int(point[1])
+        client_width = rect[2] - rect[0]
+        client_height = rect[3] - rect[1]
+        client_x, client_y = scale_relative_point(point, client_width, client_height)
+        screen_x = rect[0] + client_x
+        screen_y = rect[1] + client_y
         original_cursor = win32api.GetCursorPos()
         virtual_left, virtual_top, virtual_width, virtual_height = _virtual_screen_metrics()
         target_x = _normalize_axis(screen_x, virtual_left, virtual_width)

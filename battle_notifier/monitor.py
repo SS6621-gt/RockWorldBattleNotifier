@@ -9,10 +9,12 @@ from datetime import datetime
 from .actions import WindowActionExecutor
 from .detection import TemplateDetector
 from .models import AppConfig, AppEvent, EventKind, GameState, MonitorSnapshot, WindowInfo
-from .window_capture import WindowCapture
+from .resolution import is_supported_16_9
+from .window_capture import WindowCapture, is_window_minimized
 
 
 LOGGER = logging.getLogger(__name__)
+CONFIRM_YES_WITHIN_DIALOG = (548 / 840, 452 / 470)
 
 
 def _timestamp() -> str:
@@ -141,8 +143,16 @@ class MonitorService:
         self._set_snapshot(last_notification_at=now_text)
         self._push_event(AppEvent(kind=kind, title=title, message=message))
 
-    def _attempt_auto_exit(self, action_executor: WindowActionExecutor, hwnd: int, confirm_visible: bool) -> None:
-        point = self.config.actions.confirm_button_point if confirm_visible else self.config.actions.exit_button_point
+    def _attempt_auto_exit(
+        self,
+        action_executor: WindowActionExecutor,
+        hwnd: int,
+        confirm_visible: bool,
+        override_point: tuple[float, float] | None = None,
+    ) -> None:
+        point = override_point or (
+            self.config.actions.confirm_button_point if confirm_visible else self.config.actions.exit_button_point
+        )
         action_name = "确认退出" if confirm_visible else "退出按钮"
         screen_x, screen_y = action_executor.click_client_point(hwnd, point)
         now_text = _timestamp()
@@ -158,7 +168,7 @@ class MonitorService:
         assert self._window_info is not None
         detector = TemplateDetector(self.config)
         tracker = StateTracker(self.config)
-        capture = WindowCapture()
+        capture = WindowCapture(self.config)
         action_executor = WindowActionExecutor(
             focus_delay_ms=self.config.actions.focus_delay_ms,
             post_click_delay_ms=self.config.actions.post_click_delay_ms,
@@ -167,7 +177,11 @@ class MonitorService:
         last_repeat_at = 0.0
         last_auto_exit_at = 0.0
         confirm_grace_until = 0.0
+        pending_confirm_until = 0.0
+        pending_confirm_click_at = 0.0
+        pending_confirm_clicked = False
         scan_count = 0
+        minimized_warned = False
 
         self._set_snapshot(
             window_title=self._window_info.display_name,
@@ -186,15 +200,12 @@ class MonitorService:
         if self._auto_exit_enabled:
             self._push_event(AppEvent(kind=EventKind.LOG, message="自动退出已开启：检测到战斗后会尝试点击逃跑按钮。"))
 
-        if (
-            self._window_info.width != self.config.window.required_width
-            or self._window_info.height != self.config.window.required_height
-        ):
+        if not is_supported_16_9(self._window_info.width, self._window_info.height):
             self._push_event(
                 AppEvent(
                     kind=EventKind.ERROR,
                     message=(
-                        "当前窗口分辨率不是 1600x900，检测仍会继续，但识别准确率可能下降。"
+                        "当前窗口不是支持的 16:9 比例，识别与点击准确率无法保证。"
                     ),
                 )
             )
@@ -203,9 +214,73 @@ class MonitorService:
             while not self._stop_event.is_set():
                 started_at = time.monotonic()
                 try:
+                    if is_window_minimized(self._window_info.hwnd):
+                        self._set_snapshot(
+                            suggested_state=GameState.UNKNOWN,
+                            last_scan_at=_timestamp(),
+                            last_error="窗口已最小化，当前版本不支持最小化识别；请恢复窗口。",
+                        )
+                        if not minimized_warned:
+                            minimized_warned = True
+                            self._push_event(
+                                AppEvent(
+                                    kind=EventKind.LOG,
+                                    message="检测到目标窗口已最小化，已暂停识别和自动退出。",
+                                )
+                            )
+                            self._notify("窗口已最小化", "当前版本不支持最小化识别，请恢复游戏窗口。")
+                        self._stop_event.wait(timeout=self.config.monitor.scan_interval_sec)
+                        continue
+
+                    if minimized_warned:
+                        minimized_warned = False
+                        self._set_snapshot(last_error="")
+                        self._push_event(AppEvent(kind=EventKind.LOG, message="目标窗口已恢复可见，继续监控。"))
+
                     frame = capture.capture(self._window_info.hwnd)
                     assessment = detector.classify_frame(frame)
                     confirm_visible = detector.template_matches("confirm_exit_dialog", assessment.scores)
+                    confirm_point: tuple[float, float] | None = None
+                    frame_height, frame_width = frame.shape[:2]
+
+                    if confirm_visible:
+                        dialog_region, dialog_score = detector.locate_template_region(frame, "confirm_exit_dialog", search_padding=0.15)
+                        if dialog_region is not None:
+                            confirm_pixel = (
+                                dialog_region.x + int(round(dialog_region.width * CONFIRM_YES_WITHIN_DIALOG[0])),
+                                dialog_region.y + int(round(dialog_region.height * CONFIRM_YES_WITHIN_DIALOG[1])),
+                            )
+                            confirm_point = (confirm_pixel[0] / frame_width, confirm_pixel[1] / frame_height)
+                            self._push_event(
+                                AppEvent(
+                                    kind=EventKind.LOG,
+                                    message=f"已定位确认弹窗。score={dialog_score:.3f}",
+                                )
+                            )
+                            pending_confirm_until = 0.0
+                            pending_confirm_clicked = False
+                        else:
+                            located_center, confirm_score = detector.locate_template_center(frame, "confirm_yes_button")
+                            if located_center is not None:
+                                confirm_point = (located_center[0] / frame_width, located_center[1] / frame_height)
+                                self._push_event(
+                                    AppEvent(
+                                        kind=EventKind.LOG,
+                                        message=f"已定位确认按钮。score={confirm_score:.3f}",
+                                    )
+                                )
+                                pending_confirm_until = 0.0
+                                pending_confirm_clicked = False
+                            else:
+                                self._push_event(
+                                    AppEvent(
+                                        kind=EventKind.LOG,
+                                        message=(
+                                            "确认弹窗/按钮定位失败，回退到默认点击点。"
+                                            f" dialog_score={dialog_score:.3f}, button_score={confirm_score:.3f}"
+                                        ),
+                                    )
+                                )
                     stable_state, tracker_event = tracker.advance(assessment.suggested_state, started_at)
                     scan_count += 1
                     self._set_snapshot(
@@ -217,14 +292,28 @@ class MonitorService:
                         last_error="",
                     )
 
+                    if stable_state == GameState.WORLD:
+                        pending_confirm_until = 0.0
+                        pending_confirm_clicked = False
+
                     if tracker_event == "battle_started":
                         self._push_event(AppEvent(kind=EventKind.LOG, message="检测到进入战斗。"))
                         if self._auto_exit_enabled:
                             last_auto_exit_at = started_at
                             try:
-                                self._attempt_auto_exit(action_executor, self._window_info.hwnd, confirm_visible=confirm_visible)
+                                self._attempt_auto_exit(
+                                    action_executor,
+                                    self._window_info.hwnd,
+                                    confirm_visible=confirm_visible,
+                                    override_point=confirm_point if confirm_visible else None,
+                                )
+                                if not confirm_visible:
+                                    pending_confirm_until = started_at + 1.5
+                                    pending_confirm_click_at = started_at + 0.45
+                                    pending_confirm_clicked = False
                                 if confirm_visible:
                                     confirm_grace_until = started_at + self.config.actions.post_confirm_grace_sec
+                                    last_auto_exit_at = confirm_grace_until
                                 self._notify("进入战斗", "检测到进入战斗，已尝试自动退出。")
                             except Exception as exc:
                                 self._push_event(AppEvent(kind=EventKind.ERROR, message=f"自动退出失败：{exc}"))
@@ -234,6 +323,9 @@ class MonitorService:
                         last_repeat_at = started_at
                     elif tracker_event == "battle_ended":
                         confirm_grace_until = 0.0
+                        pending_confirm_until = 0.0
+                        pending_confirm_clicked = False
+                        last_auto_exit_at = started_at
                         self._push_event(AppEvent(kind=EventKind.LOG, message="检测到战斗结束，已回到大世界。"))
                         self._notify("战斗结束", "战斗已结束，已回到挂机界面。")
                     elif tracker_event == "battle_pending":
@@ -244,14 +336,53 @@ class MonitorService:
                     if stable_state == GameState.BATTLE:
                         if (
                             self._auto_exit_enabled
+                            and not confirm_visible
+                            and not pending_confirm_clicked
+                            and started_at <= pending_confirm_until
+                            and started_at >= pending_confirm_click_at
+                        ):
+                            try:
+                                self._attempt_auto_exit(
+                                    action_executor,
+                                    self._window_info.hwnd,
+                                    confirm_visible=True,
+                                    override_point=self.config.actions.confirm_button_point,
+                                )
+                                pending_confirm_clicked = True
+                                confirm_grace_until = started_at + self.config.actions.post_confirm_grace_sec
+                                pending_confirm_until = 0.0
+                                last_auto_exit_at = confirm_grace_until
+                                self._push_event(
+                                    AppEvent(
+                                        kind=EventKind.LOG,
+                                        message="未识别到确认弹窗，已执行一次兜底确认点击。",
+                                    )
+                                )
+                            except Exception as exc:
+                                pending_confirm_clicked = True
+                                self._push_event(AppEvent(kind=EventKind.ERROR, message=f"兜底确认点击失败：{exc}"))
+
+                        if (
+                            self._auto_exit_enabled
                             and started_at >= confirm_grace_until
                             and started_at - last_auto_exit_at >= self.config.actions.auto_exit_retry_sec
                         ):
                             last_auto_exit_at = started_at
                             try:
-                                self._attempt_auto_exit(action_executor, self._window_info.hwnd, confirm_visible=confirm_visible)
+                                self._attempt_auto_exit(
+                                    action_executor,
+                                    self._window_info.hwnd,
+                                    confirm_visible=confirm_visible,
+                                    override_point=confirm_point if confirm_visible else None,
+                                )
+                                if not confirm_visible:
+                                    pending_confirm_until = started_at + 1.5
+                                    pending_confirm_click_at = started_at + 0.45
+                                    pending_confirm_clicked = False
                                 if confirm_visible:
                                     confirm_grace_until = started_at + self.config.actions.post_confirm_grace_sec
+                                    pending_confirm_until = 0.0
+                                    last_auto_exit_at = confirm_grace_until
                             except Exception as exc:
                                 self._push_event(AppEvent(kind=EventKind.ERROR, message=f"自动退出失败：{exc}"))
                         if started_at - last_repeat_at >= self.config.monitor.repeat_notify_sec:

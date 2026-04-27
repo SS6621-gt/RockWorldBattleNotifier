@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .models import ActionSettings, AppConfig, DetectorSettings, MonitorSettings, Region, TemplateSpec, WindowSettings
+from .models import ActionSettings, AppConfig, CaptureSettings, DetectorSettings, MonitorSettings, RelativeRegion, TemplateSpec, WindowSettings
 from .paths import get_app_paths
 
 
@@ -18,12 +18,12 @@ def load_config(config_path: Path | None = None) -> AppConfig:
 
     templates: dict[str, TemplateSpec] = {}
     for name, raw in data["templates"].items():
-        region = Region(*raw["region"])
+        region = RelativeRegion(*raw["region"])
         templates[name] = TemplateSpec(
             name=name,
             group=raw["group"],
             source=PROJECT_ROOT / raw["source"],
-            region=region,
+            relative_region=region,
             threshold=float(raw["threshold"]),
         )
 
@@ -32,6 +32,9 @@ def load_config(config_path: Path | None = None) -> AppConfig:
         window=WindowSettings(
             required_width=int(data["window"]["required_width"]),
             required_height=int(data["window"]["required_height"]),
+        ),
+        capture=CaptureSettings(
+            mode=str(data.get("capture", {}).get("mode", "screen")),
         ),
         monitor=MonitorSettings(
             scan_interval_sec=float(data["monitor"]["scan_interval_sec"]),
@@ -46,8 +49,8 @@ def load_config(config_path: Path | None = None) -> AppConfig:
             focus_delay_ms=int(data["actions"]["focus_delay_ms"]),
             post_click_delay_ms=int(data["actions"]["post_click_delay_ms"]),
             restore_cursor=bool(data["actions"]["restore_cursor"]),
-            exit_button_point=tuple(int(value) for value in data["actions"]["exit_button_point"]),
-            confirm_button_point=tuple(int(value) for value in data["actions"]["confirm_button_point"]),
+            exit_button_point=tuple(float(value) for value in data["actions"]["exit_button_point"]),
+            confirm_button_point=tuple(float(value) for value in data["actions"]["confirm_button_point"]),
         ),
         detector=DetectorSettings(
             min_world_hits=int(data["detector"]["min_world_hits"]),

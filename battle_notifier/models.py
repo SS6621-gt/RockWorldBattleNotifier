@@ -37,11 +37,19 @@ class Region:
 
 
 @dataclass(frozen=True)
+class RelativeRegion:
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+@dataclass(frozen=True)
 class TemplateSpec:
     name: str
     group: str
     source: Path
-    region: Region
+    relative_region: RelativeRegion
     threshold: float
 
 
@@ -61,6 +69,11 @@ class WindowSettings:
 
 
 @dataclass(frozen=True)
+class CaptureSettings:
+    mode: str
+
+
+@dataclass(frozen=True)
 class DetectorSettings:
     min_world_hits: int
     min_battle_hits: int
@@ -73,14 +86,15 @@ class ActionSettings:
     focus_delay_ms: int
     post_click_delay_ms: int
     restore_cursor: bool
-    exit_button_point: tuple[int, int]
-    confirm_button_point: tuple[int, int]
+    exit_button_point: tuple[float, float]
+    confirm_button_point: tuple[float, float]
 
 
 @dataclass(frozen=True)
 class AppConfig:
     root_dir: Path
     window: WindowSettings
+    capture: CaptureSettings
     monitor: MonitorSettings
     actions: ActionSettings
     detector: DetectorSettings

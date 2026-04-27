@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import cv2
+import pytest
 
 from battle_notifier.config import load_config
 from battle_notifier.detection import TemplateDetector
@@ -39,3 +40,53 @@ def test_confirm_exit_samples_still_classify_as_battle() -> None:
     result = detector.classify_frame(frame)
     assert result.suggested_state == GameState.BATTLE
     assert detector.template_matches("confirm_exit_dialog", result.scores)
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1600, 900), (1920, 1080)])
+def test_confirm_yes_button_can_be_located_at_common_16_9_resolutions(size: tuple[int, int]) -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "confirm_exit_1.png"))
+    scaled = cv2.resize(frame, size, interpolation=cv2.INTER_LINEAR)
+    center, score = detector.locate_template_center(scaled, "confirm_yes_button")
+    assert center is not None, score
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1600, 900), (1920, 1080)])
+def test_confirm_dialog_can_be_located_at_common_16_9_resolutions(size: tuple[int, int]) -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "confirm_exit_1.png"))
+    scaled = cv2.resize(frame, size, interpolation=cv2.INTER_LINEAR)
+    region, score = detector.locate_template_region(scaled, "confirm_exit_dialog", search_padding=0.15)
+    assert region is not None, score
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080)])
+def test_world_samples_scale_to_common_16_9_resolutions(size: tuple[int, int]) -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "world_1.png"))
+    scaled = cv2.resize(frame, size, interpolation=cv2.INTER_LINEAR)
+    result = detector.classify_frame(scaled)
+    assert result.suggested_state == GameState.WORLD
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080)])
+def test_battle_samples_scale_to_common_16_9_resolutions(size: tuple[int, int]) -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "battle_1.png"))
+    scaled = cv2.resize(frame, size, interpolation=cv2.INTER_LINEAR)
+    result = detector.classify_frame(scaled)
+    assert result.suggested_state == GameState.BATTLE
+
+
+def test_exit_button_can_be_located_on_1600_battle_sample() -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "battle_1.png"))
+    center, score = detector.locate_template_center(frame, "battle_exit_button", search_padding=0.5)
+    assert center is not None, score
+
+
+def test_exit_button_can_be_located_on_1080p_battle_sample() -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "confirm_exit_1080p.png"))
+    center, score = detector.locate_template_center(frame, "battle_exit_button", search_padding=0.5)
+    assert center is not None, score

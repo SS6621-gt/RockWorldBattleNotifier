@@ -10,6 +10,7 @@ from .logging_utils import configure_logging
 from .models import AppEvent, EventKind, GameState, WindowInfo
 from .monitor import MonitorService
 from .notifications import ToastManager
+from .resolution import is_supported_16_9
 from .window_capture import list_windows
 
 
@@ -64,7 +65,7 @@ class BattleNotifierApp:
         ttk.Label(header, text="洛克王国世界战斗提醒", style="Header.TLabel").pack(anchor="w")
         ttk.Label(
             header,
-            text="固定分辨率 1600x900，监控指定可见窗口，每 0.5 秒检测一次。",
+            text="固定分辨率 1600x900，当前默认使用稳定模式；最小化状态不支持识别。",
             style="Subtle.TLabel",
         ).pack(anchor="w", pady=(6, 0))
 
@@ -197,12 +198,11 @@ class BattleNotifierApp:
             return
 
         if (
-            self.selected_window.width != self.config.window.required_width
-            or self.selected_window.height != self.config.window.required_height
+            not is_supported_16_9(self.selected_window.width, self.selected_window.height)
         ):
             messagebox.showwarning(
-                "分辨率提示",
-                "当前窗口不是 1600x900。\nV1 仍会继续运行，但检测准确率可能下降。",
+                "比例提示",
+                "当前窗口不是支持的 16:9 比例。\n当前版本只保证常见 16:9 分辨率可用。",
             )
 
         auto_exit_enabled = self.auto_exit_var.get()

@@ -6,31 +6,37 @@ import cv2
 import numpy as np
 
 from .models import AppConfig, FrameAssessment, GameState, Region, TemplateSpec
+from .resolution import BASE_HEIGHT, BASE_WIDTH, scale_relative_region
 
 
 @dataclass(frozen=True)
 class LoadedTemplate:
     spec: TemplateSpec
+    raw_image: np.ndarray
     image: np.ndarray
 
 
 class TemplateDetector:
     def __init__(self, config: AppConfig) -> None:
         self.config = config
-        self.templates = {
-            name: LoadedTemplate(spec=spec, image=self._load_template(spec))
-            for name, spec in config.templates.items()
-        }
+        self.templates: dict[str, LoadedTemplate] = {}
+        for name, spec in config.templates.items():
+            raw_image, processed_image = self._load_template(spec)
+            self.templates[name] = LoadedTemplate(
+                spec=spec,
+                raw_image=raw_image,
+                image=processed_image,
+            )
         self.template_groups: dict[str, list[str]] = {}
         for name, spec in config.templates.items():
             self.template_groups.setdefault(spec.group, []).append(name)
 
-    def _load_template(self, spec: TemplateSpec) -> np.ndarray:
+    def _load_template(self, spec: TemplateSpec) -> tuple[np.ndarray, np.ndarray]:
         source = cv2.imread(str(spec.source))
         if source is None:
             raise FileNotFoundError(f"无法读取模板图：{spec.source}")
-        roi = self._crop(source, spec.region)
-        return self._preprocess(roi)
+        roi = self._crop(source, scale_relative_region(spec.relative_region, BASE_WIDTH, BASE_HEIGHT))
+        return roi, self._preprocess(roi)
 
     def _crop(self, image: np.ndarray, region: Region) -> np.ndarray:
         return image[region.y : region.bottom, region.x : region.right]
@@ -42,11 +48,12 @@ class TemplateDetector:
 
     def score_frame(self, frame: np.ndarray) -> dict[str, float]:
         scores: dict[str, float] = {}
+        frame_height, frame_width = frame.shape[:2]
         for name, template in self.templates.items():
-            roi = self._crop(frame, template.spec.region)
+            region = scale_relative_region(template.spec.relative_region, frame_width, frame_height)
+            roi = self._crop(frame, region)
             if roi.shape[:2] != template.image.shape[:2]:
-                scores[name] = -1.0
-                continue
+                roi = cv2.resize(roi, (template.image.shape[1], template.image.shape[0]), interpolation=cv2.INTER_LINEAR)
             processed = self._preprocess(roi)
             score = cv2.matchTemplate(processed, template.image, cv2.TM_CCOEFF_NORMED)[0][0]
             scores[name] = float(score)
@@ -63,6 +70,69 @@ class TemplateDetector:
         if name not in self.config.templates:
             return False
         return scores.get(name, -1.0) >= self.config.templates[name].threshold
+
+    def locate_template_center(
+        self,
+        frame: np.ndarray,
+        template_name: str,
+        search_padding: float = 0.3,
+    ) -> tuple[tuple[int, int] | None, float]:
+        region, score = self.locate_template_region(frame, template_name, search_padding=search_padding)
+        if region is None:
+            return None, score
+        center_x = region.x + region.width // 2
+        center_y = region.y + region.height // 2
+        return (center_x, center_y), score
+
+    def locate_template_region(
+        self,
+        frame: np.ndarray,
+        template_name: str,
+        search_padding: float = 0.3,
+    ) -> tuple[Region | None, float]:
+        if template_name not in self.templates:
+            return None, -1.0
+
+        loaded = self.templates[template_name]
+        frame_height, frame_width = frame.shape[:2]
+        target_region = scale_relative_region(loaded.spec.relative_region, frame_width, frame_height)
+
+        expand_x = int(round(target_region.width * search_padding))
+        expand_y = int(round(target_region.height * search_padding))
+        search_region = Region(
+            x=max(0, target_region.x - expand_x),
+            y=max(0, target_region.y - expand_y),
+            width=min(frame_width, target_region.right + expand_x) - max(0, target_region.x - expand_x),
+            height=min(frame_height, target_region.bottom + expand_y) - max(0, target_region.y - expand_y),
+        )
+
+        search_roi = self._crop(frame, search_region)
+        resized_raw = cv2.resize(
+            loaded.raw_image,
+            (target_region.width, target_region.height),
+            interpolation=cv2.INTER_LINEAR,
+        )
+        resized_template = self._preprocess(resized_raw)
+        processed_search = self._preprocess(search_roi)
+
+        if (
+            processed_search.shape[0] < resized_template.shape[0]
+            or processed_search.shape[1] < resized_template.shape[1]
+        ):
+            return None, -1.0
+
+        match = cv2.matchTemplate(processed_search, resized_template, cv2.TM_CCOEFF_NORMED)
+        _, max_score, _, max_loc = cv2.minMaxLoc(match)
+        if max_score < loaded.spec.threshold:
+            return None, float(max_score)
+
+        found_region = Region(
+            x=search_region.x + max_loc[0],
+            y=search_region.y + max_loc[1],
+            width=target_region.width,
+            height=target_region.height,
+        )
+        return found_region, float(max_score)
 
     def classify_scores(self, scores: dict[str, float]) -> FrameAssessment:
         world_hits = self.count_group_hits(scores, "world")
