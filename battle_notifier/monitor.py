@@ -91,6 +91,7 @@ class MonitorService:
         self._window_info: WindowInfo | None = None
         self._auto_exit_enabled = False
         self._charge_enabled = False
+        self._abnormal_enabled = False
         self._handhold_detection_enabled = False
 
     def is_running(self) -> bool:
@@ -101,13 +102,15 @@ class MonitorService:
         window_info: WindowInfo,
         auto_exit_enabled: bool = False,
         charge_enabled: bool = False,
+        abnormal_enabled: bool = False,
         handhold_detection_enabled: bool = False,
     ) -> None:
         if self.is_running():
             raise RuntimeError("监控已在运行中。")
         self._window_info = window_info
-        self._charge_enabled = charge_enabled
-        self._auto_exit_enabled = auto_exit_enabled and not charge_enabled
+        self._abnormal_enabled = abnormal_enabled
+        self._charge_enabled = charge_enabled and not abnormal_enabled
+        self._auto_exit_enabled = auto_exit_enabled and not charge_enabled and not abnormal_enabled
         self._handhold_detection_enabled = handhold_detection_enabled
         self._stop_event.clear()
         self._thread = threading.Thread(target=self._run, name="battle-monitor", daemon=True)
@@ -138,6 +141,8 @@ class MonitorService:
                 scores=dict(self.snapshot.scores),
                 charge_enabled=self.snapshot.charge_enabled,
                 charge_selected=self.snapshot.charge_selected,
+                abnormal_enabled=self.snapshot.abnormal_enabled,
+                abnormal_battle_active=self.snapshot.abnormal_battle_active,
                 last_error=self.snapshot.last_error,
             )
 
@@ -204,6 +209,10 @@ class MonitorService:
             )
         )
 
+    def _is_abnormal_battle(self, detector: TemplateDetector, frame) -> tuple[bool, float]:
+        red_ratio = detector.red_pixel_ratio(frame, "abnormal_capture_locked")
+        return red_ratio >= self.config.detector.abnormal_red_ratio_threshold, red_ratio
+
     def _run(self) -> None:
         assert self._window_info is not None
         detector = TemplateDetector(self.config)
@@ -222,6 +231,7 @@ class MonitorService:
         pending_confirm_click_at = 0.0
         pending_confirm_clicked = False
         charge_selected = False
+        abnormal_battle_active: bool | None = None
         last_charge_at = 0.0
         scan_count = 0
         minimized_warned = False
@@ -234,6 +244,8 @@ class MonitorService:
             auto_exit_enabled=self._auto_exit_enabled,
             charge_enabled=self._charge_enabled,
             charge_selected=None,
+            abnormal_enabled=self._abnormal_enabled,
+            abnormal_battle_active=None,
             handhold_detection_enabled=self._handhold_detection_enabled,
             handhold_active=None,
             scan_count=0,
@@ -248,6 +260,8 @@ class MonitorService:
             self._push_event(AppEvent(kind=EventKind.LOG, message="自动退出已开启：检测到战斗后会尝试点击逃跑按钮。"))
         if self._charge_enabled:
             self._push_event(AppEvent(kind=EventKind.LOG, message="聚能功能已开启：战斗中会持续尝试点击左下角聚能，直到战斗结束。"))
+        if self._abnormal_enabled:
+            self._push_event(AppEvent(kind=EventKind.LOG, message="异常怪实验已开启：异常怪持续聚能，普通战斗自动退出。"))
         if self._handhold_detection_enabled:
             self._push_event(AppEvent(kind=EventKind.LOG, message="牵手状态检测已开启：仅在大世界状态下判断。"))
 
@@ -358,7 +372,8 @@ class MonitorService:
                         pending_confirm_until = 0.0
                         pending_confirm_clicked = False
                         charge_selected = False
-                        self._set_snapshot(charge_selected=None)
+                        abnormal_battle_active = None
+                        self._set_snapshot(charge_selected=None, abnormal_battle_active=None)
 
                     handhold_active: bool | None = None
                     if self._handhold_detection_enabled:
@@ -376,7 +391,45 @@ class MonitorService:
 
                     if tracker_event == "battle_started":
                         self._push_event(AppEvent(kind=EventKind.LOG, message="检测到进入战斗。"))
-                        if self._charge_enabled:
+                        if self._abnormal_enabled:
+                            is_abnormal, red_ratio = self._is_abnormal_battle(detector, frame)
+                            abnormal_battle_active = is_abnormal
+                            self._set_snapshot(abnormal_battle_active=is_abnormal)
+                            if is_abnormal:
+                                self._push_event(AppEvent(kind=EventKind.LOG, message=f"异常怪判定命中，进入持续聚能流程。red_ratio={red_ratio:.3f}"))
+                                last_charge_at = started_at
+                                try:
+                                    self._attempt_charge(detector, frame, action_executor, self._window_info.hwnd)
+                                    charge_selected = True
+                                    self._notify("进入异常怪战斗", "已识别为异常怪，开始持续点击聚能直到战斗结束。")
+                                except Exception as exc:
+                                    charge_selected = False
+                                    self._set_snapshot(charge_selected=False)
+                                    self._push_event(AppEvent(kind=EventKind.ERROR, message=f"聚能点击失败：{exc}"))
+                                    self._notify("进入异常怪战斗", "已识别为异常怪，但聚能点击失败，请及时处理。")
+                            else:
+                                self._push_event(AppEvent(kind=EventKind.LOG, message=f"未命中异常怪，按普通战斗自动退出。red_ratio={red_ratio:.3f}"))
+                                last_auto_exit_at = started_at
+                                try:
+                                    self._attempt_auto_exit(
+                                        action_executor,
+                                        self._window_info.hwnd,
+                                        confirm_visible=confirm_visible,
+                                        override_point=confirm_point if confirm_visible else None,
+                                    )
+                                    if not confirm_visible:
+                                        pending_confirm_until = started_at + 1.5
+                                        pending_confirm_click_at = started_at + 0.45
+                                        pending_confirm_clicked = False
+                                    if confirm_visible:
+                                        confirm_grace_until = started_at + self.config.actions.post_confirm_grace_sec
+                                        post_exit_recovery_until = confirm_grace_until
+                                        last_auto_exit_at = confirm_grace_until
+                                    self._notify("进入普通战斗", "异常怪实验判定为普通战斗，已尝试自动退出。")
+                                except Exception as exc:
+                                    self._push_event(AppEvent(kind=EventKind.ERROR, message=f"自动退出失败：{exc}"))
+                                    self._notify("进入普通战斗", "异常怪实验判定为普通战斗，请及时处理。")
+                        elif self._charge_enabled:
                             last_charge_at = started_at
                             try:
                                 self._attempt_charge(detector, frame, action_executor, self._window_info.hwnd)
@@ -417,7 +470,8 @@ class MonitorService:
                         pending_confirm_until = 0.0
                         pending_confirm_clicked = False
                         charge_selected = False
-                        self._set_snapshot(charge_selected=None)
+                        abnormal_battle_active = None
+                        self._set_snapshot(charge_selected=None, abnormal_battle_active=None)
                         last_auto_exit_at = started_at
                         self._push_event(AppEvent(kind=EventKind.LOG, message="检测到战斗结束，已回到大世界。"))
                         self._notify("战斗结束", "战斗已结束，已回到挂机界面。")
@@ -426,9 +480,16 @@ class MonitorService:
                     elif tracker_event == "world_ready":
                         self._push_event(AppEvent(kind=EventKind.LOG, message="当前处于挂机/大世界状态。"))
 
+                    should_charge = self._charge_enabled or (
+                        self._abnormal_enabled and abnormal_battle_active is True
+                    )
+                    should_auto_exit = self._auto_exit_enabled or (
+                        self._abnormal_enabled and abnormal_battle_active is False
+                    )
+
                     if stable_state == GameState.BATTLE:
                         if (
-                            self._charge_enabled
+                            should_charge
                             and started_at - last_charge_at >= self.config.actions.charge_retry_sec
                         ):
                             last_charge_at = started_at
@@ -441,7 +502,7 @@ class MonitorService:
                                 self._push_event(AppEvent(kind=EventKind.ERROR, message=f"聚能点击失败：{exc}"))
 
                         if (
-                            self._auto_exit_enabled
+                            should_auto_exit
                             and not confirm_visible
                             and not pending_confirm_clicked
                             and started_at <= pending_confirm_until
@@ -470,7 +531,7 @@ class MonitorService:
                                 self._push_event(AppEvent(kind=EventKind.ERROR, message=f"兜底确认点击失败：{exc}"))
 
                         if (
-                            self._auto_exit_enabled
+                            should_auto_exit
                             and started_at >= post_exit_recovery_until
                             and started_at >= confirm_grace_until
                             and started_at - last_auto_exit_at >= self.config.actions.auto_exit_retry_sec
@@ -495,12 +556,12 @@ class MonitorService:
                             except Exception as exc:
                                 self._push_event(AppEvent(kind=EventKind.ERROR, message=f"自动退出失败：{exc}"))
                         if started_at - last_repeat_at >= self.config.monitor.repeat_notify_sec:
-                            if self._charge_enabled:
+                            if should_charge:
                                 if charge_selected:
                                     self._notify("仍在战斗中", "当前仍在战斗中，程序会继续点击聚能。")
                                 else:
                                     self._notify("仍在战斗中", "当前仍在战斗中，正在等待聚能按钮可用。")
-                            elif self._auto_exit_enabled:
+                            elif should_auto_exit:
                                 self._notify("仍在战斗中", "当前仍在战斗中，程序会继续尝试自动退出。")
                             else:
                                 self._notify("仍在战斗中", "当前仍在战斗中，请及时处理。")

@@ -71,6 +71,20 @@ class TemplateDetector:
             return False
         return scores.get(name, -1.0) >= self.config.templates[name].threshold
 
+    def red_pixel_ratio(self, frame: np.ndarray, template_name: str) -> float:
+        if template_name not in self.config.templates:
+            return 0.0
+        frame_height, frame_width = frame.shape[:2]
+        region = scale_relative_region(self.config.templates[template_name].relative_region, frame_width, frame_height)
+        roi = self._crop(frame, region)
+        hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+        red_mask = (
+            ((hsv[:, :, 0] < 10) | (hsv[:, :, 0] > 170))
+            & (hsv[:, :, 1] > 80)
+            & (hsv[:, :, 2] > 80)
+        )
+        return float(red_mask.mean())
+
     def locate_template_center(
         self,
         frame: np.ndarray,

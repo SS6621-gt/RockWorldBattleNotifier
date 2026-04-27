@@ -113,6 +113,14 @@ def test_handhold_icon_not_detected_on_normal_1600_sample() -> None:
     assert not detector.template_matches("handhold_icon", scores)
 
 
+def test_handhold_icon_ignores_shortcut_key_text() -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "handhold_1600.png"))
+    frame[858:889, 1345:1398] = 0
+    scores = detector.score_frame(frame)
+    assert detector.template_matches("handhold_icon", scores)
+
+
 def test_charge_button_can_be_located_on_1600_sample() -> None:
     detector = TemplateDetector(load_config())
     frame = cv2.imread(str(SAMPLES / "charge_1600.png"))
@@ -132,3 +140,31 @@ def test_charge_button_not_detected_on_world_sample() -> None:
     frame = cv2.imread(str(SAMPLES / "world_1.png"))
     scores = detector.score_frame(frame)
     assert not detector.template_matches("charge_button", scores)
+
+
+def test_abnormal_sample_classifies_as_battle() -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "abnormal_1600.png"))
+    result = detector.classify_frame(frame)
+    assert result.suggested_state == GameState.BATTLE
+
+
+def test_abnormal_capture_locked_uses_red_slash_ratio() -> None:
+    config = load_config()
+    detector = TemplateDetector(config)
+    abnormal_frame = cv2.imread(str(SAMPLES / "abnormal_1600.png"))
+    normal_frame = cv2.imread(str(SAMPLES / "charge_1600.png"))
+    defeated_frame = cv2.imread(str(SAMPLES / "abnormal_defeated_1600.png"))
+
+    assert detector.red_pixel_ratio(abnormal_frame, "abnormal_capture_locked") >= config.detector.abnormal_red_ratio_threshold
+    assert detector.red_pixel_ratio(normal_frame, "abnormal_capture_locked") < config.detector.abnormal_red_ratio_threshold
+    assert detector.red_pixel_ratio(defeated_frame, "abnormal_capture_locked") < config.detector.abnormal_red_ratio_threshold
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080)])
+def test_abnormal_capture_locked_scales_to_common_16_9_resolutions(size: tuple[int, int]) -> None:
+    config = load_config()
+    detector = TemplateDetector(config)
+    frame = cv2.imread(str(SAMPLES / "abnormal_1600.png"))
+    scaled = cv2.resize(frame, size, interpolation=cv2.INTER_LINEAR)
+    assert detector.red_pixel_ratio(scaled, "abnormal_capture_locked") >= config.detector.abnormal_red_ratio_threshold
