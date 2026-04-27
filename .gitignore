@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+build/
+dist/
+logs/
+*.spec
+*.zip
+samples/*_crop.png
+
+Thumbs.db
+Desktop.ini

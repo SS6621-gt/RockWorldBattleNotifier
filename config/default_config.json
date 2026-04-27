@@ -1,0 +1,76 @@
+{
+  "window": {
+    "required_width": 1600,
+    "required_height": 900
+  },
+  "monitor": {
+    "scan_interval_sec": 0.5,
+    "repeat_notify_sec": 3.0,
+    "battle_confirm_frames": 1,
+    "world_confirm_frames": 2,
+    "pending_timeout_sec": 2.0
+  },
+  "actions": {
+    "auto_exit_retry_sec": 2.0,
+    "post_confirm_grace_sec": 3.0,
+    "focus_delay_ms": 120,
+    "post_click_delay_ms": 80,
+    "restore_cursor": true,
+    "exit_button_point": [1202, 824],
+    "confirm_button_point": [928, 742]
+  },
+  "detector": {
+    "min_world_hits": 2,
+    "min_battle_hits": 1
+  },
+  "templates": {
+    "world_left_bottom": {
+      "group": "world",
+      "source": "samples/world_1.png",
+      "region": [0, 740, 320, 160],
+      "threshold": 0.72
+    },
+    "world_left_top": {
+      "group": "world",
+      "source": "samples/world_1.png",
+      "region": [0, 0, 320, 170],
+      "threshold": 0.5
+    },
+    "world_right_bottom": {
+      "group": "world",
+      "source": "samples/world_1.png",
+      "region": [1380, 560, 220, 340],
+      "threshold": 0.58
+    },
+    "battle_actions": {
+      "group": "battle",
+      "source": "samples/battle_1.png",
+      "region": [1120, 700, 480, 200],
+      "threshold": 0.72
+    },
+    "battle_top_left": {
+      "group": "battle",
+      "source": "samples/battle_1.png",
+      "region": [0, 0, 320, 130],
+      "threshold": 0.35
+    },
+    "battle_top_right": {
+      "group": "battle",
+      "source": "samples/battle_1.png",
+      "region": [1280, 0, 320, 130],
+      "threshold": 0.24
+    },
+    "battle_side_panel": {
+      "group": "battle",
+      "source": "samples/battle_1.png",
+      "region": [1450, 560, 150, 220],
+      "threshold": 0.72
+    },
+    "confirm_exit_dialog": {
+      "group": "confirm",
+      "source": "samples/confirm_exit_1.png",
+      "region": [380, 290, 840, 470],
+      "threshold": 0.8
+    }
+  }
+}

@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from .models import ActionSettings, AppConfig, DetectorSettings, MonitorSettings, Region, TemplateSpec, WindowSettings
+from .paths import get_app_paths
+
+
+APP_PATHS = get_app_paths()
+PROJECT_ROOT = APP_PATHS.bundle_root
+DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "default_config.json"
+
+
+def load_config(config_path: Path | None = None) -> AppConfig:
+    path = config_path or DEFAULT_CONFIG_PATH
+    data = json.loads(path.read_text(encoding="utf-8"))
+
+    templates: dict[str, TemplateSpec] = {}
+    for name, raw in data["templates"].items():
+        region = Region(*raw["region"])
+        templates[name] = TemplateSpec(
+            name=name,
+            group=raw["group"],
+            source=PROJECT_ROOT / raw["source"],
+            region=region,
+            threshold=float(raw["threshold"]),
+        )
+
+    return AppConfig(
+        root_dir=APP_PATHS.writable_root,
+        window=WindowSettings(
+            required_width=int(data["window"]["required_width"]),
+            required_height=int(data["window"]["required_height"]),
+        ),
+        monitor=MonitorSettings(
+            scan_interval_sec=float(data["monitor"]["scan_interval_sec"]),
+            repeat_notify_sec=float(data["monitor"]["repeat_notify_sec"]),
+            battle_confirm_frames=int(data["monitor"]["battle_confirm_frames"]),
+            world_confirm_frames=int(data["monitor"]["world_confirm_frames"]),
+            pending_timeout_sec=float(data["monitor"]["pending_timeout_sec"]),
+        ),
+        actions=ActionSettings(
+            auto_exit_retry_sec=float(data["actions"]["auto_exit_retry_sec"]),
+            post_confirm_grace_sec=float(data["actions"]["post_confirm_grace_sec"]),
+            focus_delay_ms=int(data["actions"]["focus_delay_ms"]),
+            post_click_delay_ms=int(data["actions"]["post_click_delay_ms"]),
+            restore_cursor=bool(data["actions"]["restore_cursor"]),
+            exit_button_point=tuple(int(value) for value in data["actions"]["exit_button_point"]),
+            confirm_button_point=tuple(int(value) for value in data["actions"]["confirm_button_point"]),
+        ),
+        detector=DetectorSettings(
+            min_world_hits=int(data["detector"]["min_world_hits"]),
+            min_battle_hits=int(data["detector"]["min_battle_hits"]),
+        ),
+        templates=templates,
+    )
