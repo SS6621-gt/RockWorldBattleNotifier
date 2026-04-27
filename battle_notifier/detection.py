@@ -139,7 +139,9 @@ class TemplateDetector:
         battle_hits = self.count_group_hits(scores, "battle")
         confirm_hits = self.count_group_hits(scores, "confirm")
 
-        if battle_hits >= self.config.detector.min_battle_hits:
+        if world_hits >= self.config.detector.min_world_hits and battle_hits < 2 and confirm_hits == 0:
+            suggested = GameState.WORLD
+        elif battle_hits >= self.config.detector.min_battle_hits:
             suggested = GameState.BATTLE
         elif world_hits >= self.config.detector.min_world_hits:
             suggested = GameState.WORLD

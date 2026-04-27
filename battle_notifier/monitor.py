@@ -177,6 +177,7 @@ class MonitorService:
         last_repeat_at = 0.0
         last_auto_exit_at = 0.0
         confirm_grace_until = 0.0
+        post_exit_recovery_until = 0.0
         pending_confirm_until = 0.0
         pending_confirm_click_at = 0.0
         pending_confirm_clicked = False
@@ -281,11 +282,20 @@ class MonitorService:
                                         ),
                                     )
                                 )
-                    stable_state, tracker_event = tracker.advance(assessment.suggested_state, started_at)
+                    suggested_state = assessment.suggested_state
+                    if (
+                        started_at <= post_exit_recovery_until
+                        and not confirm_visible
+                        and assessment.world_hits >= 1
+                        and assessment.battle_hits == 0
+                    ):
+                        suggested_state = GameState.WORLD
+
+                    stable_state, tracker_event = tracker.advance(suggested_state, started_at)
                     scan_count += 1
                     self._set_snapshot(
                         state=stable_state,
-                        suggested_state=assessment.suggested_state,
+                        suggested_state=suggested_state,
                         scan_count=scan_count,
                         last_scan_at=_timestamp(),
                         scores=assessment.scores,
@@ -293,6 +303,7 @@ class MonitorService:
                     )
 
                     if stable_state == GameState.WORLD:
+                        post_exit_recovery_until = 0.0
                         pending_confirm_until = 0.0
                         pending_confirm_clicked = False
 
@@ -313,6 +324,7 @@ class MonitorService:
                                     pending_confirm_clicked = False
                                 if confirm_visible:
                                     confirm_grace_until = started_at + self.config.actions.post_confirm_grace_sec
+                                    post_exit_recovery_until = confirm_grace_until
                                     last_auto_exit_at = confirm_grace_until
                                 self._notify("进入战斗", "检测到进入战斗，已尝试自动退出。")
                             except Exception as exc:
@@ -323,6 +335,7 @@ class MonitorService:
                         last_repeat_at = started_at
                     elif tracker_event == "battle_ended":
                         confirm_grace_until = 0.0
+                        post_exit_recovery_until = 0.0
                         pending_confirm_until = 0.0
                         pending_confirm_clicked = False
                         last_auto_exit_at = started_at
@@ -350,6 +363,7 @@ class MonitorService:
                                 )
                                 pending_confirm_clicked = True
                                 confirm_grace_until = started_at + self.config.actions.post_confirm_grace_sec
+                                post_exit_recovery_until = confirm_grace_until
                                 pending_confirm_until = 0.0
                                 last_auto_exit_at = confirm_grace_until
                                 self._push_event(
@@ -364,6 +378,7 @@ class MonitorService:
 
                         if (
                             self._auto_exit_enabled
+                            and started_at >= post_exit_recovery_until
                             and started_at >= confirm_grace_until
                             and started_at - last_auto_exit_at >= self.config.actions.auto_exit_retry_sec
                         ):
@@ -381,6 +396,7 @@ class MonitorService:
                                     pending_confirm_clicked = False
                                 if confirm_visible:
                                     confirm_grace_until = started_at + self.config.actions.post_confirm_grace_sec
+                                    post_exit_recovery_until = confirm_grace_until
                                     pending_confirm_until = 0.0
                                     last_auto_exit_at = confirm_grace_until
                             except Exception as exc:
