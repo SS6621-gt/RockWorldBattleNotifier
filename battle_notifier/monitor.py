@@ -143,6 +143,7 @@ class MonitorService:
                 charge_selected=self.snapshot.charge_selected,
                 abnormal_enabled=self.snapshot.abnormal_enabled,
                 abnormal_battle_active=self.snapshot.abnormal_battle_active,
+                abnormal_recovered=self.snapshot.abnormal_recovered,
                 last_error=self.snapshot.last_error,
             )
 
@@ -209,9 +210,8 @@ class MonitorService:
             )
         )
 
-    def _is_abnormal_battle(self, detector: TemplateDetector, frame) -> tuple[bool, float]:
-        red_ratio = detector.red_pixel_ratio(frame, "abnormal_capture_locked")
-        return red_ratio >= self.config.detector.abnormal_red_ratio_threshold, red_ratio
+    def _is_abnormal_battle(self, detector: TemplateDetector, frame, scores: dict[str, float]):
+        return detector.assess_abnormal_battle(frame, scores)
 
     def _run(self) -> None:
         assert self._window_info is not None
@@ -232,6 +232,7 @@ class MonitorService:
         pending_confirm_clicked = False
         charge_selected = False
         abnormal_battle_active: bool | None = None
+        abnormal_recovery_logged = False
         last_charge_at = 0.0
         scan_count = 0
         minimized_warned = False
@@ -246,6 +247,7 @@ class MonitorService:
             charge_selected=None,
             abnormal_enabled=self._abnormal_enabled,
             abnormal_battle_active=None,
+            abnormal_recovered=False,
             handhold_detection_enabled=self._handhold_detection_enabled,
             handhold_active=None,
             scan_count=0,
@@ -373,7 +375,8 @@ class MonitorService:
                         pending_confirm_clicked = False
                         charge_selected = False
                         abnormal_battle_active = None
-                        self._set_snapshot(charge_selected=None, abnormal_battle_active=None)
+                        abnormal_recovery_logged = False
+                        self._set_snapshot(charge_selected=None, abnormal_battle_active=None, abnormal_recovered=False)
 
                     handhold_active: bool | None = None
                     if self._handhold_detection_enabled:
@@ -392,11 +395,23 @@ class MonitorService:
                     if tracker_event == "battle_started":
                         self._push_event(AppEvent(kind=EventKind.LOG, message="检测到进入战斗。"))
                         if self._abnormal_enabled:
-                            is_abnormal, red_ratio = self._is_abnormal_battle(detector, frame)
-                            abnormal_battle_active = is_abnormal
-                            self._set_snapshot(abnormal_battle_active=is_abnormal)
-                            if is_abnormal:
-                                self._push_event(AppEvent(kind=EventKind.LOG, message=f"异常怪判定命中，进入持续聚能流程。red_ratio={red_ratio:.3f}"))
+                            abnormal_assessment = self._is_abnormal_battle(detector, frame, assessment.scores)
+                            abnormal_battle_active = abnormal_assessment.is_abnormal
+                            self._set_snapshot(
+                                abnormal_battle_active=abnormal_assessment.is_abnormal,
+                                abnormal_recovered=False,
+                            )
+                            if abnormal_assessment.is_abnormal:
+                                self._push_event(
+                                    AppEvent(
+                                        kind=EventKind.LOG,
+                                        message=(
+                                            "异常怪判定命中，进入持续聚能流程。"
+                                            f" capture_red={abnormal_assessment.capture_red_ratio:.3f},"
+                                            f" avatar_purple={abnormal_assessment.avatar_purple_ratio:.3f}"
+                                        ),
+                                    )
+                                )
                                 last_charge_at = started_at
                                 try:
                                     self._attempt_charge(detector, frame, action_executor, self._window_info.hwnd)
@@ -408,7 +423,17 @@ class MonitorService:
                                     self._push_event(AppEvent(kind=EventKind.ERROR, message=f"聚能点击失败：{exc}"))
                                     self._notify("进入异常怪战斗", "已识别为异常怪，但聚能点击失败，请及时处理。")
                             else:
-                                self._push_event(AppEvent(kind=EventKind.LOG, message=f"未命中异常怪，按普通战斗自动退出。red_ratio={red_ratio:.3f}"))
+                                self._push_event(
+                                    AppEvent(
+                                        kind=EventKind.LOG,
+                                        message=(
+                                            "未同时命中禁捕标志和异常头像，按普通战斗自动退出。"
+                                            f" capture_red={abnormal_assessment.capture_red_ratio:.3f},"
+                                            f" avatar_purple={abnormal_assessment.avatar_purple_ratio:.3f},"
+                                            f" recovery_prompt={abnormal_assessment.recovery_prompt_visible}"
+                                        ),
+                                    )
+                                )
                                 last_auto_exit_at = started_at
                                 try:
                                     self._attempt_auto_exit(
@@ -471,7 +496,8 @@ class MonitorService:
                         pending_confirm_clicked = False
                         charge_selected = False
                         abnormal_battle_active = None
-                        self._set_snapshot(charge_selected=None, abnormal_battle_active=None)
+                        abnormal_recovery_logged = False
+                        self._set_snapshot(charge_selected=None, abnormal_battle_active=None, abnormal_recovered=False)
                         last_auto_exit_at = started_at
                         self._push_event(AppEvent(kind=EventKind.LOG, message="检测到战斗结束，已回到大世界。"))
                         self._notify("战斗结束", "战斗已结束，已回到挂机界面。")
@@ -488,6 +514,23 @@ class MonitorService:
                     )
 
                     if stable_state == GameState.BATTLE:
+                        if self._abnormal_enabled and abnormal_battle_active is True and not abnormal_recovery_logged:
+                            abnormal_assessment = detector.assess_abnormal_battle(frame, assessment.scores)
+                            if abnormal_assessment.is_recovered:
+                                abnormal_recovery_logged = True
+                                self._set_snapshot(abnormal_recovered=True)
+                                self._push_event(
+                                    AppEvent(
+                                        kind=EventKind.LOG,
+                                        message=(
+                                            "检测到异常怪保护解除/捕捉恢复，继续聚能等待战斗结束。"
+                                            f" capture_red={abnormal_assessment.capture_red_ratio:.3f},"
+                                            f" avatar_purple={abnormal_assessment.avatar_purple_ratio:.3f},"
+                                            f" recovery_prompt={abnormal_assessment.recovery_prompt_visible}"
+                                        ),
+                                    )
+                                )
+
                         if (
                             should_charge
                             and started_at - last_charge_at >= self.config.actions.charge_retry_sec

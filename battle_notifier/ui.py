@@ -347,6 +347,8 @@ class BattleNotifierApp:
         self.status_vars["charge"].set(charge_text)
         if not snapshot.abnormal_enabled:
             abnormal_text = "关闭"
+        elif snapshot.abnormal_recovered:
+            abnormal_text = "保护解除：继续聚能"
         elif snapshot.abnormal_battle_active is True:
             abnormal_text = "异常怪：持续聚能"
         elif snapshot.abnormal_battle_active is False:

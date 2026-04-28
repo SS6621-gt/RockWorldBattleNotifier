@@ -27,7 +27,8 @@
   "detector": {
     "min_world_hits": 2,
     "min_battle_hits": 1,
-    "abnormal_red_ratio_threshold": 0.025
+    "abnormal_red_ratio_threshold": 0.025,
+    "abnormal_avatar_purple_ratio_threshold": 0.12
   },
   "templates": {
     "world_left_bottom": {
@@ -107,6 +108,18 @@
       "source": "samples/abnormal_1600.png",
       "region": [0.835, 0.875, 0.055, 0.095],
       "threshold": 0.75
+    },
+    "abnormal_enemy_avatar": {
+      "group": "abnormal",
+      "source": "samples/abnormal_1600.png",
+      "region": [0.835, 0.025, 0.06, 0.09],
+      "threshold": 0.72
+    },
+    "abnormal_recovery_prompt": {
+      "group": "abnormal",
+      "source": "samples/abnormal_defeated_1600.png",
+      "region": [0.305, 0.13, 0.39, 0.045],
+      "threshold": 0.72
     }
   }
 }

@@ -161,6 +161,33 @@ def test_abnormal_capture_locked_uses_red_slash_ratio() -> None:
     assert detector.red_pixel_ratio(defeated_frame, "abnormal_capture_locked") < config.detector.abnormal_red_ratio_threshold
 
 
+def test_abnormal_battle_requires_capture_lock_and_purple_avatar() -> None:
+    detector = TemplateDetector(load_config())
+    abnormal_frame = cv2.imread(str(SAMPLES / "abnormal_1600.png"))
+    normal_frame = cv2.imread(str(SAMPLES / "charge_1600.png"))
+    defeated_frame = cv2.imread(str(SAMPLES / "abnormal_defeated_1600.png"))
+
+    abnormal = detector.assess_abnormal_battle(abnormal_frame)
+    normal = detector.assess_abnormal_battle(normal_frame)
+    defeated = detector.assess_abnormal_battle(defeated_frame)
+
+    assert abnormal.capture_locked
+    assert abnormal.avatar_abnormal
+    assert abnormal.is_abnormal
+    assert not normal.is_abnormal
+    assert not defeated.capture_locked
+    assert not defeated.is_abnormal
+
+
+def test_abnormal_defeated_phase_detects_recovery_prompt() -> None:
+    detector = TemplateDetector(load_config())
+    frame = cv2.imread(str(SAMPLES / "abnormal_defeated_1600.png"))
+    assessment = detector.assess_abnormal_battle(frame)
+
+    assert assessment.recovery_prompt_visible
+    assert assessment.is_recovered
+
+
 @pytest.mark.parametrize("size", [(1280, 720), (1920, 1080)])
 def test_abnormal_capture_locked_scales_to_common_16_9_resolutions(size: tuple[int, int]) -> None:
     config = load_config()

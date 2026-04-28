@@ -78,6 +78,7 @@ class DetectorSettings:
     min_world_hits: int
     min_battle_hits: int
     abnormal_red_ratio_threshold: float
+    abnormal_avatar_purple_ratio_threshold: float
 
 
 @dataclass(frozen=True)
@@ -144,6 +145,7 @@ class MonitorSnapshot:
     charge_selected: bool | None = None
     abnormal_enabled: bool = False
     abnormal_battle_active: bool | None = None
+    abnormal_recovered: bool = False
     handhold_detection_enabled: bool = False
     handhold_active: bool | None = None
     scan_count: int = 0

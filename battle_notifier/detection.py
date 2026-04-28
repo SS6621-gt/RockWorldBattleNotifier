@@ -16,6 +16,23 @@ class LoadedTemplate:
     image: np.ndarray
 
 
+@dataclass(frozen=True)
+class AbnormalBattleAssessment:
+    capture_locked: bool
+    avatar_abnormal: bool
+    recovery_prompt_visible: bool
+    capture_red_ratio: float
+    avatar_purple_ratio: float
+
+    @property
+    def is_abnormal(self) -> bool:
+        return self.capture_locked and self.avatar_abnormal
+
+    @property
+    def is_recovered(self) -> bool:
+        return self.recovery_prompt_visible or (not self.capture_locked and not self.avatar_abnormal)
+
+
 class TemplateDetector:
     def __init__(self, config: AppConfig) -> None:
         self.config = config
@@ -84,6 +101,33 @@ class TemplateDetector:
             & (hsv[:, :, 2] > 80)
         )
         return float(red_mask.mean())
+
+    def purple_pixel_ratio(self, frame: np.ndarray, template_name: str) -> float:
+        if template_name not in self.config.templates:
+            return 0.0
+        frame_height, frame_width = frame.shape[:2]
+        region = scale_relative_region(self.config.templates[template_name].relative_region, frame_width, frame_height)
+        roi = self._crop(frame, region)
+        hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+        purple_mask = (
+            (hsv[:, :, 0] >= 135)
+            & (hsv[:, :, 0] <= 170)
+            & (hsv[:, :, 1] > 70)
+            & (hsv[:, :, 2] > 70)
+        )
+        return float(purple_mask.mean())
+
+    def assess_abnormal_battle(self, frame: np.ndarray, scores: dict[str, float] | None = None) -> AbnormalBattleAssessment:
+        current_scores = scores if scores is not None else self.score_frame(frame)
+        capture_red_ratio = self.red_pixel_ratio(frame, "abnormal_capture_locked")
+        avatar_purple_ratio = self.purple_pixel_ratio(frame, "abnormal_enemy_avatar")
+        return AbnormalBattleAssessment(
+            capture_locked=capture_red_ratio >= self.config.detector.abnormal_red_ratio_threshold,
+            avatar_abnormal=avatar_purple_ratio >= self.config.detector.abnormal_avatar_purple_ratio_threshold,
+            recovery_prompt_visible=self.template_matches("abnormal_recovery_prompt", current_scores),
+            capture_red_ratio=capture_red_ratio,
+            avatar_purple_ratio=avatar_purple_ratio,
+        )
 
     def locate_template_center(
         self,

@@ -58,6 +58,7 @@ def load_config(config_path: Path | None = None) -> AppConfig:
             min_world_hits=int(data["detector"]["min_world_hits"]),
             min_battle_hits=int(data["detector"]["min_battle_hits"]),
             abnormal_red_ratio_threshold=float(data["detector"].get("abnormal_red_ratio_threshold", 0.025)),
+            abnormal_avatar_purple_ratio_threshold=float(data["detector"].get("abnormal_avatar_purple_ratio_threshold", 0.12)),
         ),
         templates=templates,
     )
