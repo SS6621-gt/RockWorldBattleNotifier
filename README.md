@@ -44,22 +44,6 @@
 
 如果监控过程中把游戏最小化，程序会暂停识别并弹窗提示恢复窗口。
 
-## 抓图模式
-
-配置位于 [default_config.json](C:/Users/honor/Desktop/op/config/default_config.json)：
-
-```json
-"capture": {
-  "mode": "screen"
-}
-```
-
-支持的模式：
-
-- `screen`：旧版稳定模式，使用屏幕抓图，识别最接近当前样本
-- `direct`：只使用窗口直抓实验模式
-- `direct_preferred`：优先窗口直抓，失败时在窗口可见状态下退回屏幕抓图
-
 ## 运行方式
 
 ```powershell

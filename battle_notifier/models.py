@@ -69,11 +69,6 @@ class WindowSettings:
 
 
 @dataclass(frozen=True)
-class CaptureSettings:
-    mode: str
-
-
-@dataclass(frozen=True)
 class DetectorSettings:
     min_world_hits: int
     min_battle_hits: int
@@ -98,7 +93,6 @@ class ActionSettings:
 class AppConfig:
     root_dir: Path
     window: WindowSettings
-    capture: CaptureSettings
     monitor: MonitorSettings
     actions: ActionSettings
     detector: DetectorSettings

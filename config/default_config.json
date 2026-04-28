@@ -3,9 +3,6 @@
     "required_width": 1600,
     "required_height": 900
   },
-  "capture": {
-    "mode": "screen"
-  },
   "monitor": {
     "scan_interval_sec": 0.5,
     "repeat_notify_sec": 3.0,

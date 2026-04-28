@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .models import ActionSettings, AppConfig, CaptureSettings, DetectorSettings, MonitorSettings, RelativeRegion, TemplateSpec, WindowSettings
+from .models import ActionSettings, AppConfig, DetectorSettings, MonitorSettings, RelativeRegion, TemplateSpec, WindowSettings
 from .paths import get_app_paths
 
 
@@ -32,9 +32,6 @@ def load_config(config_path: Path | None = None) -> AppConfig:
         window=WindowSettings(
             required_width=int(data["window"]["required_width"]),
             required_height=int(data["window"]["required_height"]),
-        ),
-        capture=CaptureSettings(
-            mode=str(data.get("capture", {}).get("mode", "screen")),
         ),
         monitor=MonitorSettings(
             scan_interval_sec=float(data["monitor"]["scan_interval_sec"]),

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ctypes
-from typing import Callable
 
 import cv2
 import mss
@@ -11,7 +10,6 @@ import win32con
 import win32gui
 import win32process
 
-from .direct_capture import analyze_frame, capture_window_printwindow, get_probe_window_info
 from .models import AppConfig, WindowInfo
 from .resolution import is_supported_16_9
 
@@ -111,33 +109,12 @@ class WindowCapture:
         return cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
 
     def capture(self, hwnd: int) -> np.ndarray:
-        info = get_probe_window_info(hwnd)
-        if info.is_minimized:
+        if is_window_minimized(hwnd):
             raise RuntimeError("目标窗口已最小化，当前版本不支持最小化识别。")
-        if not is_supported_16_9(info.client_width, info.client_height):
+
+        rect = get_client_rect(hwnd)
+        client_width = rect[2] - rect[0]
+        client_height = rect[3] - rect[1]
+        if not is_supported_16_9(client_width, client_height):
             raise RuntimeError("当前窗口不是支持的 16:9 比例，无法保证识别准确率。")
-
-        mode = (self._config.capture.mode if self._config is not None else "screen").lower()
-
-        if mode == "screen":
-            return self._capture_screen_region(hwnd)
-
-        if mode == "direct":
-            ok, frame = capture_window_printwindow(hwnd, client_only=True)
-            analysis = analyze_frame(frame)
-            if ok and not analysis.is_probably_blank:
-                return frame
-            raise RuntimeError("窗口直抓失败或返回无效帧。")
-
-        if mode == "direct_preferred":
-            ok, frame = capture_window_printwindow(hwnd, client_only=True)
-            analysis = analyze_frame(frame)
-            if ok and not analysis.is_probably_blank:
-                return frame
-
-            if info.is_visible:
-                return self._capture_screen_region(hwnd)
-
-            raise RuntimeError("窗口直抓失败，且当前窗口不可见，无法可靠识别。")
-
-        raise RuntimeError(f"未知截图模式：{mode}")
+        return self._capture_screen_region(hwnd)
