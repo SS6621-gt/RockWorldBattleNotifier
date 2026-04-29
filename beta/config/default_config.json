@@ -1,0 +1,141 @@
+{
+  "window": {
+    "required_width": 1600,
+    "required_height": 900
+  },
+  "monitor": {
+    "scan_interval_sec": 0.25,
+    "repeat_notify_sec": 3.0,
+    "battle_confirm_frames": 1,
+    "world_confirm_frames": 2,
+    "pending_timeout_sec": 2.0,
+    "abnormal_decision_timeout_sec": 2.5,
+    "abnormal_confirm_frames": 3,
+    "video_detection_enabled": true,
+    "video_frame_count": 3,
+    "video_frame_interval_sec": 0.04,
+    "video_battle_min_votes": 1,
+    "video_world_min_votes": 2,
+    "fast_scan_interval_sec": 0.10,
+    "fast_video_frame_interval_sec": 0.02
+  },
+  "actions": {
+    "auto_exit_retry_sec": 2.0,
+    "post_confirm_grace_sec": 3.0,
+    "confirm_fallback_delay_sec": 0.25,
+    "confirm_fallback_window_sec": 1.2,
+    "focus_delay_ms": 60,
+    "post_click_delay_ms": 40,
+    "restore_cursor": true,
+    "charge_retry_sec": 1.0,
+    "exit_button_point": [0.75125, 0.9155555556],
+    "confirm_button_point": [0.58, 0.8244444444],
+    "charge_button_point": [0.0525, 0.8877777778]
+  },
+  "detector": {
+    "min_world_hits": 2,
+    "min_battle_hits": 1,
+    "world_minimap_bright_ratio_threshold": 0.12,
+    "world_minimap_edge_ratio_threshold": 0.08,
+    "abnormal_red_ratio_threshold": 0.06,
+    "abnormal_avatar_purple_ratio_threshold": 0.18
+  },
+  "templates": {
+    "world_left_bottom": {
+      "group": "world",
+      "source": "samples/world_1.png",
+      "region": [0.0, 0.8222222222, 0.2, 0.1777777778],
+      "threshold": 0.72
+    },
+    "world_left_top": {
+      "group": "world",
+      "source": "samples/world_1.png",
+      "region": [0.0, 0.0, 0.2, 0.1888888889],
+      "threshold": 0.5
+    },
+    "world_right_bottom": {
+      "group": "world",
+      "source": "samples/world_1.png",
+      "region": [0.8625, 0.6222222222, 0.1375, 0.3777777778],
+      "threshold": 0.58
+    },
+    "handhold_icon_primary": {
+      "group": "handhold",
+      "source": "samples/handhold_1600.png",
+      "region": [0.81875, 0.8444444444, 0.078125, 0.1388888889],
+      "threshold": 0.65
+    },
+    "handhold_icon_alt": {
+      "group": "handhold",
+      "source": "samples/handhold_feature_1600.png",
+      "region": [0.8675, 0.8444444444, 0.078125, 0.1388888889],
+      "threshold": 0.65
+    },
+    "battle_actions": {
+      "group": "battle",
+      "source": "samples/battle_1.png",
+      "region": [0.7, 0.7777777778, 0.3, 0.2222222222],
+      "threshold": 0.72
+    },
+    "battle_top_left": {
+      "group": "battle",
+      "source": "samples/battle_1.png",
+      "region": [0.0, 0.0, 0.2, 0.1444444444],
+      "threshold": 0.35
+    },
+    "battle_top_right": {
+      "group": "battle",
+      "source": "samples/battle_1.png",
+      "region": [0.8, 0.0, 0.2, 0.1444444444],
+      "threshold": 0.24
+    },
+    "battle_side_panel": {
+      "group": "battle",
+      "source": "samples/battle_1.png",
+      "region": [0.90625, 0.6222222222, 0.09375, 0.2444444444],
+      "threshold": 0.72
+    },
+    "battle_exit_button": {
+      "group": "action",
+      "source": "samples/battle_1.png",
+      "region": [0.69375, 0.8222222222, 0.084375, 0.1611111111],
+      "threshold": 0.45
+    },
+    "confirm_exit_dialog": {
+      "group": "confirm",
+      "source": "samples/confirm_exit_1.png",
+      "region": [0.2375, 0.3222222222, 0.525, 0.5222222222],
+      "threshold": 0.8
+    },
+    "confirm_yes_button": {
+      "group": "action",
+      "source": "samples/confirm_exit_1.png",
+      "region": [0.521875, 0.7944444444, 0.121875, 0.0777777778],
+      "threshold": 0.55
+    },
+    "charge_button": {
+      "group": "action",
+      "source": "samples/charge_1600.png",
+      "region": [0.025, 0.83, 0.055, 0.115],
+      "threshold": 0.48
+    },
+    "abnormal_capture_locked": {
+      "group": "abnormal",
+      "source": "samples/abnormal_1600.png",
+      "region": [0.835, 0.875, 0.055, 0.095],
+      "threshold": 0.75
+    },
+    "abnormal_enemy_avatar": {
+      "group": "abnormal",
+      "source": "samples/abnormal_1600.png",
+      "region": [0.835, 0.025, 0.06, 0.09],
+      "threshold": 0.72
+    },
+    "abnormal_recovery_prompt": {
+      "group": "abnormal",
+      "source": "samples/abnormal_defeated_1600.png",
+      "region": [0.305, 0.13, 0.39, 0.045],
+      "threshold": 0.72
+    }
+  }
+}
