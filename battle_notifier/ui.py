@@ -1,10 +1,11 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import queue
 import tkinter as tk
 from datetime import datetime
 from tkinter import messagebox, ttk
 
+from . import __version__
 from .config import load_config
 from .logging_utils import configure_logging
 from .models import AppEvent, EventKind, GameState, WindowInfo
@@ -32,7 +33,7 @@ class BattleNotifierApp:
         self.selected_window: WindowInfo | None = None
 
         self.root = tk.Tk()
-        self.root.title("洛克王国世界战斗提醒工具")
+        self.root.title(f"洛克王国世界战斗提醒工具 {__version__}")
         self.root.geometry("900x740")
         self.root.minsize(860, 680)
         self.root.configure(bg="#0f172a")
@@ -41,7 +42,6 @@ class BattleNotifierApp:
         self.auto_exit_var = tk.BooleanVar(master=self.root, value=False)
         self.charge_var = tk.BooleanVar(master=self.root, value=False)
         self.abnormal_var = tk.BooleanVar(master=self.root, value=False)
-        self.handhold_detect_var = tk.BooleanVar(master=self.root, value=False)
         self.auto_exit_var.trace_add("write", self._on_auto_exit_toggle)
         self.charge_var.trace_add("write", self._on_charge_toggle)
         self.abnormal_var.trace_add("write", self._on_abnormal_toggle)
@@ -69,7 +69,7 @@ class BattleNotifierApp:
 
         header = ttk.Frame(root_frame, style="Panel.TFrame")
         header.pack(fill="x")
-        ttk.Label(header, text="洛克王国世界战斗提醒", style="Header.TLabel").pack(anchor="w")
+        ttk.Label(header, text=f"洛克王国世界战斗提醒 {__version__}", style="Header.TLabel").pack(anchor="w")
         ttk.Label(
             header,
             text="固定分辨率 1600x900，当前默认使用稳定模式；最小化状态不支持识别。",
@@ -101,56 +101,43 @@ class BattleNotifierApp:
         )
         auto_exit_hint.grid(row=2, column=2, columnspan=2, sticky="w", padx=(10, 0), pady=(12, 0))
 
-        handhold_check = ttk.Checkbutton(
-            controls,
-            text="检测牵手状态",
-            variable=self.handhold_detect_var,
-        )
-        handhold_check.grid(row=3, column=0, columnspan=2, sticky="w", pady=(10, 0))
-
-        handhold_hint = ttk.Label(
-            controls,
-            text="仅在大世界挂机状态下判断右下角是否出现牵手图标。",
-            style="Subtle.TLabel",
-        )
-        handhold_hint.grid(row=3, column=2, columnspan=2, sticky="w", padx=(10, 0), pady=(10, 0))
 
         charge_check = ttk.Checkbutton(
             controls,
             text="自动聚能",
             variable=self.charge_var,
         )
-        charge_check.grid(row=4, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        charge_check.grid(row=3, column=0, columnspan=2, sticky="w", pady=(10, 0))
 
         charge_hint = ttk.Label(
             controls,
             text="与自动退出互斥；进入战斗后点击左下角聚能，然后等待战斗结束。",
             style="Subtle.TLabel",
         )
-        charge_hint.grid(row=4, column=2, columnspan=2, sticky="w", padx=(10, 0), pady=(10, 0))
+        charge_hint.grid(row=3, column=2, columnspan=2, sticky="w", padx=(10, 0), pady=(10, 0))
 
         abnormal_check = ttk.Checkbutton(
             controls,
             text="异常怪实验",
             variable=self.abnormal_var,
         )
-        abnormal_check.grid(row=5, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        abnormal_check.grid(row=4, column=0, columnspan=2, sticky="w", pady=(10, 0))
 
         abnormal_hint = ttk.Label(
             controls,
             text="与自动退出/自动聚能互斥；异常怪持续聚能，普通战斗自动退出。",
             style="Subtle.TLabel",
         )
-        abnormal_hint.grid(row=5, column=2, columnspan=2, sticky="w", padx=(10, 0), pady=(10, 0))
+        abnormal_hint.grid(row=4, column=2, columnspan=2, sticky="w", padx=(10, 0), pady=(10, 0))
 
         start_btn = ttk.Button(controls, text="开始监控", command=self.start_monitoring, style="Primary.TButton")
-        start_btn.grid(row=6, column=0, pady=(14, 0), sticky="ew")
+        start_btn.grid(row=5, column=0, pady=(14, 0), sticky="ew")
 
         stop_btn = ttk.Button(controls, text="停止监控", command=self.stop_monitoring)
-        stop_btn.grid(row=6, column=1, padx=(10, 0), pady=(14, 0), sticky="ew")
+        stop_btn.grid(row=5, column=1, padx=(10, 0), pady=(14, 0), sticky="ew")
 
         open_log_btn = ttk.Button(controls, text="打开日志目录", command=self._open_log_dir)
-        open_log_btn.grid(row=6, column=2, padx=(10, 0), pady=(14, 0), sticky="ew")
+        open_log_btn.grid(row=5, column=2, padx=(10, 0), pady=(14, 0), sticky="ew")
 
         controls.columnconfigure(0, weight=1)
         controls.columnconfigure(1, weight=1)
@@ -165,7 +152,6 @@ class BattleNotifierApp:
             "auto_exit": tk.StringVar(value="关闭"),
             "charge": tk.StringVar(value="关闭"),
             "abnormal": tk.StringVar(value="关闭"),
-            "handhold": tk.StringVar(value="关闭"),
             "window": tk.StringVar(value="-"),
             "scan": tk.StringVar(value="-"),
             "notify": tk.StringVar(value="-"),
@@ -180,7 +166,6 @@ class BattleNotifierApp:
             ("自动退出", "auto_exit"),
             ("自动聚能", "charge"),
             ("异常怪实验", "abnormal"),
-            ("牵手状态", "handhold"),
             ("绑定窗口", "window"),
             ("最近扫描", "scan"),
             ("最近提醒", "notify"),
@@ -303,19 +288,16 @@ class BattleNotifierApp:
             self.auto_exit_var.set(False)
             self.charge_var.set(False)
             messagebox.showwarning("功能冲突", "异常怪实验和自动退出/自动聚能不能同时开启，已保留异常怪实验。")
-        handhold_detection_enabled = self.handhold_detect_var.get()
         self.monitor.start(
             self.selected_window,
             auto_exit_enabled=auto_exit_enabled,
             charge_enabled=charge_enabled,
             abnormal_enabled=abnormal_enabled,
-            handhold_detection_enabled=handhold_detection_enabled,
         )
         mode_text = "自动退出：开" if auto_exit_enabled else "自动退出：关"
         charge_text = "自动聚能：开" if charge_enabled else "自动聚能：关"
         abnormal_text = "异常怪实验：开" if abnormal_enabled else "异常怪实验：关"
-        handhold_text = "牵手检测：开" if handhold_detection_enabled else "牵手检测：关"
-        self._append_log(f"已启动监控：{self.selected_window.display_name}，{mode_text}，{charge_text}，{abnormal_text}，{handhold_text}")
+        self._append_log(f"已启动监控：{self.selected_window.display_name}，{mode_text}，{charge_text}，{abnormal_text}")
 
     def stop_monitoring(self) -> None:
         if not self.monitor.is_running():
@@ -353,18 +335,12 @@ class BattleNotifierApp:
             abnormal_text = "异常怪：持续聚能"
         elif snapshot.abnormal_battle_active is False:
             abnormal_text = "普通怪：自动退出"
+        elif snapshot.state == GameState.BATTLE:
+            abnormal_text = "判定中"
         else:
             abnormal_text = "等待战斗"
         self.status_vars["abnormal"].set(abnormal_text)
-        if not snapshot.handhold_detection_enabled:
-            handhold_text = "关闭"
-        elif snapshot.handhold_active is True:
-            handhold_text = "牵手中"
-        elif snapshot.handhold_active is False:
-            handhold_text = "未牵手"
-        else:
-            handhold_text = "暂停检测"
-        self.status_vars["handhold"].set(handhold_text)
+
         self.status_vars["window"].set(snapshot.window_title or "-")
         self.status_vars["scan"].set(f"{snapshot.last_scan_at} / 第 {snapshot.scan_count} 次")
         self.status_vars["notify"].set(snapshot.last_notification_at)
@@ -422,3 +398,4 @@ class BattleNotifierApp:
 
 def launch_app() -> None:
     BattleNotifierApp().run()
+

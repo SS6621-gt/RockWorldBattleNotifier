@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import cv2
+import numpy as np
 import pytest
 
 from battle_notifier.config import load_config
@@ -9,6 +10,12 @@ from battle_notifier.models import GameState
 
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
+FEATURE_SAMPLES = Path(__file__).resolve().parent.parent / "特征文件"
+
+
+def read_image(path: Path):
+    data = np.fromfile(str(path), dtype=np.uint8)
+    return cv2.imdecode(data, cv2.IMREAD_COLOR)
 
 
 def test_world_samples_classify_as_world() -> None:
@@ -39,7 +46,25 @@ def test_confirm_exit_samples_still_classify_as_battle() -> None:
     frame = cv2.imread(str(SAMPLES / "confirm_exit_1.png"))
     result = detector.classify_frame(frame)
     assert result.suggested_state == GameState.BATTLE
-    assert detector.template_matches("confirm_exit_dialog", result.scores)
+    assert detector.confirm_exit_visible(result.scores)
+
+
+def test_confirm_exit_visibility_can_fall_back_to_yes_button_match() -> None:
+    detector = TemplateDetector(load_config())
+    scores = {
+        "confirm_exit_dialog": 0.40,
+        "confirm_yes_button": 0.56,
+    }
+    assert detector.confirm_exit_visible(scores)
+
+
+def test_confirm_exit_visibility_requires_dialog_or_yes_button() -> None:
+    detector = TemplateDetector(load_config())
+    scores = {
+        "confirm_exit_dialog": 0.40,
+        "confirm_yes_button": 0.30,
+    }
+    assert not detector.confirm_exit_visible(scores)
 
 
 @pytest.mark.parametrize("size", [(1280, 720), (1600, 900), (1920, 1080)])
@@ -90,35 +115,6 @@ def test_exit_button_can_be_located_on_1080p_battle_sample() -> None:
     frame = cv2.imread(str(SAMPLES / "confirm_exit_1080p.png"))
     center, score = detector.locate_template_center(frame, "battle_exit_button", search_padding=0.5)
     assert center is not None, score
-
-
-def test_handhold_icon_detects_on_1600_sample() -> None:
-    detector = TemplateDetector(load_config())
-    frame = cv2.imread(str(SAMPLES / "handhold_1600.png"))
-    scores = detector.score_frame(frame)
-    assert detector.template_matches("handhold_icon", scores)
-
-
-def test_handhold_icon_detects_on_1080_sample() -> None:
-    detector = TemplateDetector(load_config())
-    frame = cv2.imread(str(SAMPLES / "handhold_1080.png"))
-    scores = detector.score_frame(frame)
-    assert detector.template_matches("handhold_icon", scores)
-
-
-def test_handhold_icon_not_detected_on_normal_1600_sample() -> None:
-    detector = TemplateDetector(load_config())
-    frame = cv2.imread(str(SAMPLES / "world_1.png"))
-    scores = detector.score_frame(frame)
-    assert not detector.template_matches("handhold_icon", scores)
-
-
-def test_handhold_icon_ignores_shortcut_key_text() -> None:
-    detector = TemplateDetector(load_config())
-    frame = cv2.imread(str(SAMPLES / "handhold_1600.png"))
-    frame[858:889, 1345:1398] = 0
-    scores = detector.score_frame(frame)
-    assert detector.template_matches("handhold_icon", scores)
 
 
 def test_charge_button_can_be_located_on_1600_sample() -> None:
@@ -177,6 +173,30 @@ def test_abnormal_battle_requires_capture_lock_and_purple_avatar() -> None:
     assert not normal.is_abnormal
     assert not defeated.capture_locked
     assert not defeated.is_abnormal
+
+
+def test_abnormal_feature_samples_still_detect_as_abnormal() -> None:
+    detector = TemplateDetector(load_config())
+    for name in (
+        "异常怪.png",
+        "异常怪识别成普通怪2.png",
+        "异常怪识别成普通怪3.png",
+        "异常怪识别错成普通怪.png",
+    ):
+        frame = read_image(FEATURE_SAMPLES / name)
+        assert detector.assess_abnormal_battle(frame).is_abnormal, name
+
+
+def test_normal_feature_samples_do_not_detect_as_abnormal() -> None:
+    detector = TemplateDetector(load_config())
+    for name in (
+        "普通怪识别成异常怪.png",
+        "普通怪识别成异常怪2.png",
+        "普通怪识别成异常怪3.png",
+        "普通怪识别成异常怪4.png",
+    ):
+        frame = read_image(FEATURE_SAMPLES / name)
+        assert not detector.assess_abnormal_battle(frame).is_abnormal, name
 
 
 def test_abnormal_defeated_phase_detects_recovery_prompt() -> None:

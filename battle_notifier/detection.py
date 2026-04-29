@@ -88,6 +88,12 @@ class TemplateDetector:
             return False
         return scores.get(name, -1.0) >= self.config.templates[name].threshold
 
+    def confirm_exit_visible(self, scores: dict[str, float]) -> bool:
+        return (
+            self.template_matches("confirm_exit_dialog", scores)
+            or self.template_matches("confirm_yes_button", scores)
+        )
+
     def red_pixel_ratio(self, frame: np.ndarray, template_name: str) -> float:
         if template_name not in self.config.templates:
             return 0.0

@@ -89,8 +89,7 @@ class WindowCapture:
     def close(self) -> None:
         self._mss.close()
 
-    def _capture_screen_region(self, hwnd: int) -> np.ndarray:
-        rect = get_client_rect(hwnd)
+    def _capture_screen_region(self, rect: tuple[int, int, int, int]) -> np.ndarray:
         width = rect[2] - rect[0]
         height = rect[3] - rect[1]
         if width <= 0 or height <= 0:
@@ -109,12 +108,9 @@ class WindowCapture:
         return cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
 
     def capture(self, hwnd: int) -> np.ndarray:
-        if is_window_minimized(hwnd):
-            raise RuntimeError("目标窗口已最小化，当前版本不支持最小化识别。")
-
         rect = get_client_rect(hwnd)
         client_width = rect[2] - rect[0]
         client_height = rect[3] - rect[1]
         if not is_supported_16_9(client_width, client_height):
             raise RuntimeError("当前窗口不是支持的 16:9 比例，无法保证识别准确率。")
-        return self._capture_screen_region(hwnd)
+        return self._capture_screen_region(rect)

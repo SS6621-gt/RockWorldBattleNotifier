@@ -60,6 +60,8 @@ class MonitorSettings:
     battle_confirm_frames: int
     world_confirm_frames: int
     pending_timeout_sec: float
+    abnormal_decision_timeout_sec: float
+    abnormal_confirm_frames: int
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,8 @@ class DetectorSettings:
 class ActionSettings:
     auto_exit_retry_sec: float
     post_confirm_grace_sec: float
+    confirm_fallback_delay_sec: float
+    confirm_fallback_window_sec: float
     charge_retry_sec: float
     focus_delay_ms: int
     post_click_delay_ms: int
@@ -140,8 +144,6 @@ class MonitorSnapshot:
     abnormal_enabled: bool = False
     abnormal_battle_active: bool | None = None
     abnormal_recovered: bool = False
-    handhold_detection_enabled: bool = False
-    handhold_active: bool | None = None
     scan_count: int = 0
     last_scan_at: str = "-"
     last_notification_at: str = "-"
